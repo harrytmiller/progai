@@ -1,0 +1,20 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Settings</h1>
+<form method="post" class="card stack narrow-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <fieldset>
+    <legend>Accounts</legend>
+    <label class="check"><input type="checkbox" name="registration_enabled" value="1" {% if s.registration_enabled %}checked{% endif %}>
+      Allow new students to register</label>
+    <p class="hint">When off, the register page shows "Registration is closed" and no new accounts can be created. Existing users can still log in.</p>
+  </fieldset>
+  <fieldset>
+    <legend>Student booking limits</legend>
+    <label>Book up to this many days ahead<input type="number" name="max_advance_days" min="1" max="365" value="{{ s.max_advance_days }}"></label>
+    <label>Upcoming bookings per student<input type="number" name="max_active_bookings" min="1" max="50" value="{{ s.max_active_bookings }}"></label>
+    <label>Longest single booking (minutes)<input type="number" name="max_duration_minutes" min="30" max="720" step="30" value="{{ s.max_duration_minutes }}"></label>
+  </fieldset>
+  <button type="submit">Save settings</button>
+</form>
+{% endblock %}

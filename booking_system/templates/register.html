@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Register · Campus Resource Booking{% endblock %}
+{% block main_class %}page tiny{% endblock %}
+{% block content %}
+<h1>Create an account</h1>
+<form method="post" class="stack card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Full name<input name="full_name" value="{{ form.get('full_name', '') }}" required maxlength="100" autocomplete="name"></label>
+  <label><span>University ID <span class="hint">7 digits</span></span>
+    <input name="university_id" value="{{ form.get('university_id', '') }}" required pattern="\d{7}" inputmode="numeric" maxlength="7"></label>
+  <label>University email<input type="email" name="email" value="{{ form.get('email', '') }}" required autocomplete="email"></label>
+  <label>Department
+    <select name="department_id" required>
+      <option value="">Choose…</option>
+      {% for d in departments %}
+      <option value="{{ d.department_id }}" {% if form.get('department_id')|string == d.department_id|string %}selected{% endif %}>{{ d.name }}</option>
+      {% endfor %}
+    </select></label>
+  <label>Course<input name="course" value="{{ form.get('course', '') }}" required maxlength="120" placeholder="e.g. MSc Applied Artificial Intelligence"></label>
+  <label><span>Password <span class="hint">8+ characters, letters and numbers</span></span>
+    <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+  <label>Confirm password<input type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
+  <label class="check"><input type="checkbox" name="privacy" value="1" {% if form.get('privacy') %}checked{% endif %}>
+    I understand my ID, name, email, department and course are stored with my bookings and can be seen by the Learning Resources team.</label>
+  <button type="submit">Create account</button>
+</form>
+{% endblock %}

@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Book a space · Campus Resource Booking{% endblock %}
+{% block content %}
+<h1>Book a space</h1>
+{% if current_user %}
+<p class="muted">Booking as <strong>{{ current_user.full_name }}</strong> ({{ current_user.university_id }}).</p>
+{% else %}
+<p class="muted">No account needed: search below, and we'll ask for your details when you book.
+  {% if registration_open() %}<a href="{{ url_for('auth.register') }}">Register</a> to keep all your bookings in one place.{% endif %}</p>
+{% endif %}
+
+{% for e in errors %}<p class="flash flash-error">{{ e }}</p>{% endfor %}
+
+<form method="get" class="search card" id="search">
+  <label>Date
+    <input type="date" name="date" value="{{ day.isoformat() }}" min="{{ today.isoformat() }}"
+           {% if current_user.role == 'student' %}max="{{ last_day.isoformat() }}"{% endif %} required id="date"></label>
+  <label>Start
+    <select name="start" required>
+      {% if not starts %}<option value="">Closed this day</option>{% endif %}
+      {% for s in starts %}
+      <option value="{{ s }}" {% if args.get('start') == s %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select></label>
+  <label>Duration
+    <select name="duration">
+      {% for minutes, label in durations %}
+      <option value="{{ minutes }}" {% if args.get('duration', '60') == minutes|string %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select></label>
+  <label>People
+    <input type="number" name="attendees" min="1" max="200" value="{{ args.get('attendees', 1) }}"></label>
+  <label>Type
+    <select name="type_id">
+      <option value="">Any type</option>
+      {% for t in types %}
+      <option value="{{ t.type_id }}" {% if args.get('type_id') == t.type_id|string %}selected{% endif %}>{{ t.name }}</option>
+      {% endfor %}
+    </select></label>
+  <label class="check"><input type="checkbox" name="accessible" value="1" {% if args.get('accessible') %}checked{% endif %}> Step-free access</label>
+  <button type="submit" {% if not starts %}disabled{% endif %}>Find free spaces</button>
+</form>
+
+{% if search %}
+<section aria-labelledby="results-h">
+  <h2 id="results-h">{{ search.date.strftime('%a %d %b') }}, {{ search.start }}–{{ search.end }}</h2>
+  {% if results %}
+  <form method="post" class="card stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for k in ['date', 'start', 'duration', 'attendees', 'type_id', 'accessible'] %}
+    <input type="hidden" name="{{ k }}" value="{{ args.get(k, '') }}">
+    {% endfor %}
+    <fieldset class="results">
+      <legend>Choose a space ({{ results|length }} available)</legend>
+      {% for r in results %}
+      <label class="result">
+        <input type="radio" name="resource_id" value="{{ r.resource_id }}" required {% if loop.first %}checked{% endif %}>
+        <span class="result-name">{{ r.name }}</span>
+        <span class="result-meta">{{ r.resource_type }} · {{ r.location or 'Location TBC' }} · up to {{ r.capacity }}{% if r.accessible %} · step-free{% endif %}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    <label>Reason for booking
+      <select name="reason" required>
+        <option value="">Choose…</option>
+        {% for reason in reasons %}<option>{{ reason }}</option>{% endfor %}
+      </select></label>
+    {% if not current_user %}
+    <fieldset class="guest-details">
+      <legend>Your details</legend>
+      <p class="hint">You're booking without an account. You'll get a private link to change or cancel this booking.</p>
+      <div class="form-grid">
+        <label>Full name<input name="full_name" value="{{ guest.get('full_name', '') }}" required maxlength="100" autocomplete="name"></label>
+        <label><span>University ID <span class="hint">7 digits</span></span>
+          <input name="university_id" value="{{ guest.get('university_id', '') }}" required pattern="\d{7}" inputmode="numeric" maxlength="7"></label>
+        <label>University email<input type="email" name="email" value="{{ guest.get('email', '') }}" required autocomplete="email"></label>
+        <label>Department
+          <select name="department_id" required>
+            <option value="">Choose…</option>
+            {% for d in departments %}
+            <option value="{{ d.department_id }}" {% if guest.get('department_id') == d.department_id|string %}selected{% endif %}>{{ d.name }}</option>
+            {% endfor %}
+          </select></label>
+        <label class="full">Course<input name="course" value="{{ guest.get('course', '') }}" required maxlength="120" placeholder="e.g. MSc Applied Artificial Intelligence"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="privacy" value="1" required>
+        I understand these details are stored with my booking and can be seen by the Learning Resources team.</label>
+    </fieldset>
+    {% endif %}
+    <button type="submit">Confirm booking</button>
+  </form>
+  {% else %}
+  <p class="card">Nothing matching is free for that whole period.
+    {% if alternatives %}Spaces are free at these start times on the same day:{% else %}Try another day.{% endif %}</p>
+    {% if alternatives %}
+    <p class="chips">
+      {% for s in alternatives[:12] %}
+      <a class="chip" href="{{ url_for('public.book', date=day.isoformat(), start=s, duration=search.duration, attendees=search.attendees, type_id=search.type_id or '', accessible=1 if search.accessible else '') }}">{{ s }}</a>
+      {% endfor %}
+    </p>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if current_user %}
+<section aria-labelledby="mine-h">
+  <h2 id="mine-h">Your upcoming bookings</h2>
+  {% set upcoming = my_bookings|selectattr('status', 'equalto', 'Confirmed')|list %}
+  {% if upcoming %}
+  <table>
+    <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Reason</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>
+    {% for b in upcoming %}
+    <tr>
+      <td>#{{ b.booking_id }}</td>
+      <td>{{ b.booking_date|nice_date }}</td>
+      <td>{{ b.start_time }}–{{ b.end_time }}</td>
+      <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span></td>
+      <td>{{ b.reason }}</td>
+      <td class="actions">
+        <a class="button secondary small" href="{{ url_for('account.change_booking', booking_id=b.booking_id) }}">Reschedule</a>
+        <form method="post" action="{{ url_for('public.cancel_booking', booking_id=b.booking_id) }}"
+              onsubmit="return confirm('Cancel this booking?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="secondary small" type="submit">Cancel</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">You have no upcoming bookings.</p>
+  {% endif %}
+  <p><a href="{{ url_for('account.account') }}">See your full booking history and account details</a></p>
+</section>
+{% else %}
+<p class="muted small-text">Booked as a guest? Use the link on your booking confirmation to reschedule or cancel.</p>
+{% endif %}
+
+
+<script>
+  // Opening hours differ by day, so reload start times when the date changes.
+  document.getElementById('date').addEventListener('change', function () {
+    var form = document.getElementById('search');
+    form.querySelector('[name=start]').value = '';
+    var params = new URLSearchParams(new FormData(form));
+    params.delete('start');
+    window.location = '?' + params.toString();
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}My account · Campus Resource Booking{% endblock %}
+{% block content %}
+<h1>My account</h1>
+
+<section aria-labelledby="upcoming-h">
+  <div class="row-between">
+    <h2 id="upcoming-h">Upcoming bookings</h2>
+    <a class="button small" href="{{ url_for('public.book') }}">Book a space</a>
+  </div>
+  {% if upcoming %}
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Reason</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>
+    {% for b in upcoming %}
+    <tr>
+      <td>#{{ b.booking_id }}</td>
+      <td>{{ b.booking_date|nice_date }}</td>
+      <td>{{ b.start_time }}–{{ b.end_time }}</td>
+      <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span></td>
+      <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}</td>
+      <td class="actions">
+        {% if b.booking_date > today or b.start_time > now_time %}
+        <a class="button secondary small" href="{{ url_for('account.change_booking', booking_id=b.booking_id) }}">Reschedule</a>
+        <form method="post" action="{{ url_for('public.cancel_booking', booking_id=b.booking_id) }}"
+              onsubmit="return confirm('Cancel booking #{{ b.booking_id }}?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="account">
+          <button class="secondary small" type="submit">Cancel</button>
+        </form>
+        {% else %}<span class="muted">In progress</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">You have no upcoming bookings.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="history-h">
+  <h2 id="history-h">Booking history</h2>
+  {% if history %}
+  <details {% if history|length <= 5 %}open{% endif %}>
+    <summary>{{ history|length }} past or cancelled booking{{ 's' if history|length != 1 }}</summary>
+    <table class="data">
+      <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for b in history %}
+      <tr>
+        <td>#{{ b.booking_id }}</td>
+        <td>{{ b.booking_date|nice_date }}</td>
+        <td>{{ b.start_time }}–{{ b.end_time }}</td>
+        <td>{{ b.resource_name }}</td>
+        <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% else %}
+  <p class="muted">No past bookings yet.</p>
+  {% endif %}
+</section>
+
+<div class="grid2 account-forms">
+  <section class="panel" aria-labelledby="details-h">
+    <h2 id="details-h">Your details</h2>
+    <form method="post" action="{{ url_for('account.update_details') }}" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>University ID<input value="{{ current_user.university_id }}" disabled></label>
+      <label>Email<input value="{{ current_user.email }}" disabled></label>
+      <label>Full name<input name="full_name" value="{{ current_user.full_name }}" required maxlength="100"></label>
+      <label>Department
+        <select name="department_id">
+          <option value="">Not stated</option>
+          {% for d in departments %}
+          <option value="{{ d.department_id }}" {% if current_user.department_id == d.department_id %}selected{% endif %}>{{ d.name }}</option>
+          {% endfor %}
+        </select></label>
+      <label>Course<input name="course" value="{{ current_user.course or '' }}" maxlength="120"></label>
+      <p class="hint">University ID and email can only be changed by the Learning Resources team.</p>
+      <button type="submit">Save details</button>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="pw-h">
+    <h2 id="pw-h">Change password</h2>
+    <form method="post" action="{{ url_for('account.change_password') }}" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+      <label><span>New password <span class="hint">8+ characters, letters and numbers</span></span>
+        <input type="password" name="new" required minlength="8" autocomplete="new-password"></label>
+      <label>Confirm new password<input type="password" name="confirm" required minlength="8" autocomplete="new-password"></label>
+      <button type="submit">Change password</button>
+    </form>
+  </section>
+</div>
+
+<details class="danger-zone">
+  <summary>Delete my account</summary>
+  <p>This permanently deletes your account and your whole booking history. It can't be undone.</p>
+  <form method="post" action="{{ url_for('account.delete_account') }}" class="inline-form"
+        onsubmit="return confirm('Permanently delete your account and bookings?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Confirm with your password<input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="danger" type="submit">Delete my account</button>
+  </form>
+</details>
+{% endblock %}

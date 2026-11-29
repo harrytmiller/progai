@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block main_class %}page narrow{% endblock %}
+{% block content %}
+<h1>Book campus learning spaces in one place</h1>
+<p class="lead">This prototype brings study rooms, computer labs, specialist equipment,
+academic support sessions and group-work spaces into a single booking system.</p>
+
+<h2>For students</h2>
+<p>Tell us when you need a space, how long for and how many people. You'll see every
+resource that is free for that whole period, and you can book it in one step. Your
+upcoming bookings appear on the same page, where you can cancel any you no longer need,
+so the space goes back to someone else.</p>
+
+<h2>Fair use</h2>
+<p>To keep spaces available to everyone, bookings open a limited number of days ahead,
+each booking has a maximum length, and each person can hold a limited number of upcoming
+bookings at once. The system will not allow two bookings of the same space at the same time,
+or one person in two places at once.</p>
+
+<h2>Your data</h2>
+<p>We store your University ID, name, email, department and course with your bookings so
+the Learning Resources team can manage spaces. Only that team can see other people's
+bookings. You can update your details, see your booking history, or delete your account
+and all its bookings at any time from <em>My account</em>.</p>
+
+<p><a class="button" href="{{ url_for('public.book') }}">Book a space</a></p>
+{% endblock %}

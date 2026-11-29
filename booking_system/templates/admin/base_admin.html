@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Admin · Campus Resource Booking{% endblock %}
+{% block main_class %}page wide{% endblock %}
+{% block content %}
+<nav class="tabs" aria-label="Admin">
+  {% set ep = request.endpoint %}
+  <a href="{{ url_for('admin.bookings') }}" {% if 'booking' in ep %}aria-current="page"{% endif %}>Bookings</a>
+  <a href="{{ url_for('admin.resources') }}" {% if 'resource' in ep %}aria-current="page"{% endif %}>Resources</a>
+  <a href="{{ url_for('admin.availability') }}" {% if 'availability' in ep or 'closure' in ep %}aria-current="page"{% endif %}>Availability</a>
+  <a href="{{ url_for('admin.users') }}" {% if 'user' in ep or 'role' in ep %}aria-current="page"{% endif %}>Users</a>
+  <a href="{{ url_for('admin.settings') }}" {% if ep == 'admin.settings' %}aria-current="page"{% endif %}>Settings</a>
+</nav>
+{% block admin %}{% endblock %}
+{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block main_class %}page tiny{% endblock %}
+{% block content %}
+<h1>{{ error.code }} · {{ error.name }}</h1>
+<p>{{ error.description }}</p>
+<p><a href="{{ url_for('public.home') }}">Back to home</a></p>
+{% endblock %}

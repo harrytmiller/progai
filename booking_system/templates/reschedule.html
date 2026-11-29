@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Booking #{{ booking.booking_id }} · Campus Resource Booking{% endblock %}
+{% block main_class %}page narrow{% endblock %}
+{% block content %}
+{% if new %}
+<div class="card confirm-card">
+  <h1>You're booked</h1>
+  <p>A confirmation would normally be emailed to <strong>{{ booking.email }}</strong>.
+    For now, <strong>save this page's link</strong>: it's how you change or cancel this booking
+    without an account.</p>
+  <p class="token-link"><code>{{ request.url_root.rstrip('/') }}{{ url_for('public.manage_booking', token=booking.manage_token) }}</code>
+    <button type="button" class="secondary small" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent); this.textContent='Copied'">Copy link</button></p>
+  {% if registration_open() %}
+  <p class="muted small-text">Want all your bookings in one place? <a href="{{ url_for('auth.register') }}">Register</a> with the same email and University ID and this booking moves into your account.</p>
+  {% endif %}
+</div>
+{% else %}
+<h1>Booking #{{ booking.booking_id }}</h1>
+{% endif %}
+
+<dl class="booking-summary card">
+  <div><dt>Space</dt><dd>{{ booking.resource_name }}<br><span class="muted">{{ booking.resource_type }} · {{ booking.location }}</span></dd></div>
+  <div><dt>When</dt><dd>{{ booking.booking_date|nice_date }}<br>{{ booking.start_time }}–{{ booking.end_time }}</dd></div>
+  <div><dt>Booked by</dt><dd>{{ booking.full_name }}<br><span class="muted">{{ booking.university_id }}</span></dd></div>
+  <div><dt>Reason</dt><dd>{{ booking.reason }}{% if booking.attendees > 1 %}<br><span class="muted">{{ booking.attendees }} people</span>{% endif %}</dd></div>
+  <div><dt>Status</dt><dd><span class="badge status-{{ booking.status|lower }}">{{ booking.status }}</span></dd></div>
+</dl>
+
+{% if editable %}
+<section aria-labelledby="move-h">
+  <h2 id="move-h">Change date or time</h2>
+  <p class="muted">Same space, same reason. Only times when {{ booking.resource_name }} is free are offered.</p>
+  <form method="get" class="inline-form" id="pick">
+    <label>Date<input type="date" name="date" value="{{ day.isoformat() }}" min="{{ today.isoformat() }}"
+      {% if last_day %}max="{{ last_day.isoformat() }}"{% endif %} onchange="this.form.submit()"></label>
+    <label>Length<select name="duration" onchange="this.form.submit()">
+      {% for minutes, label in durations %}<option value="{{ minutes }}" {% if minutes == duration %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <noscript><button class="small" type="submit">Show times</button></noscript>
+  </form>
+  {% if options %}
+  <form method="post" class="card stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="date" value="{{ day.isoformat() }}">
+    <input type="hidden" name="duration" value="{{ duration }}">
+    <fieldset class="times">
+      <legend>Available start times on {{ day.strftime('%a %d %b') }}</legend>
+      <div class="chips">
+      {% for s in options %}
+        <label class="chip-radio"><input type="radio" name="start" value="{{ s }}" required
+          {% if s == booking.start_time and day.isoformat() == booking.booking_date %}checked{% endif %}><span>{{ s }}</span></label>
+      {% endfor %}
+      </div>
+    </fieldset>
+    <button type="submit">Move booking</button>
+  </form>
+  {% else %}
+  <p class="card">No times are available for that length on {{ day.strftime('%a %d %b') }}. Try another date or a shorter length.</p>
+  {% endif %}
+</section>
+
+<details class="danger-zone">
+  <summary>Cancel this booking</summary>
+  <p>The space will be released for someone else straight away.</p>
+  <form method="post" action="{{ cancel_url }}" onsubmit="return confirm('Cancel booking #{{ booking.booking_id }}?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if not guest %}<input type="hidden" name="next" value="account">{% endif %}
+    <button class="danger small" type="submit">Cancel booking</button>
+  </form>
+</details>
+{% else %}
+<p class="muted">This booking can no longer be changed{% if booking.status == 'Cancelled' %} because it was cancelled{% elif booking.status == 'Confirmed' %} because it has already started{% endif %}.</p>
+{% endif %}
+
+<p><a href="{{ back_url if not guest else url_for('public.book') }}">{% if guest %}Book another space{% else %}← Back to my account{% endif %}</a></p>
+{% endblock %}

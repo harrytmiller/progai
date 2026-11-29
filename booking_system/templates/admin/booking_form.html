@@ -1,0 +1,53 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>{% if booking %}Booking #{{ booking.booking_id }}{% else %}New booking{% endif %}</h1>
+{% if booking %}
+<p class="muted">Booked by <strong>{{ booking.full_name }}</strong> ({{ booking.university_id }}, {{ booking.email }})
+  · created {{ booking.created_at }} · last updated {{ booking.updated_at }}</p>
+{% endif %}
+
+<form method="post" class="card form-grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if not booking %}
+  <label>University ID of person booking
+    <input name="university_id" value="{{ form.get('university_id', '') }}" required pattern="\d{7}" inputmode="numeric"></label>
+  {% endif %}
+  <label>Resource
+    <select name="resource_id" required>
+      {% for r in resources %}
+      <option value="{{ r.resource_id }}" {% if form.get('resource_id')|string == r.resource_id|string %}selected{% endif %}>
+        {{ r.name }} ({{ r.resource_type }}, cap {{ r.capacity }}){% if not r.active %} – inactive{% endif %}</option>
+      {% endfor %}
+    </select></label>
+  <label>Date<input type="date" name="booking_date" value="{{ form.get('booking_date', '') }}" required></label>
+  <label>Start<input type="time" name="start_time" value="{{ form.get('start_time', '') }}" step="1800" required></label>
+  <label>End<input type="time" name="end_time" value="{{ form.get('end_time', '') }}" step="1800" required></label>
+  <label>People<input type="number" name="attendees" min="1" value="{{ form.get('attendees', 1) }}" required></label>
+  <label>Reason for booking
+    <select name="reason" required>
+      {% for reason in reasons %}<option {% if form.get('reason') == reason %}selected{% endif %}>{{ reason }}</option>{% endfor %}
+    </select></label>
+  {% if booking %}
+  <label>Status
+    <select name="status_id">
+      {% for s in statuses %}<option value="{{ s.status_id }}" {% if form.get('status_id')|string == s.status_id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></label>
+  {% endif %}
+  <p class="hint full">Admin bookings skip the student limits (advance window, length, number of bookings) but still can't clash or fall outside opening hours.</p>
+  <div class="full actions">
+    <button type="submit">{% if booking %}Save changes{% else %}Create booking{% endif %}</button>
+    <a href="{{ url_for('admin.bookings') }}">Back</a>
+  </div>
+</form>
+
+{% if booking %}
+<details class="danger-zone">
+  <summary>Delete permanently</summary>
+  <p>Deleting removes the record from reports too. Use <em>Cancelled</em> status to keep it in the history.</p>
+  <form method="post" action="{{ url_for('admin.delete_booking', booking_id=booking.booking_id) }}" onsubmit="return confirm('Permanently delete booking #{{ booking.booking_id }}?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="danger small" type="submit">Delete booking</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

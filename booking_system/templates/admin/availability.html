@@ -1,0 +1,52 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Availability</h1>
+<div class="grid2">
+<section class="panel">
+  <h2>Weekly opening hours</h2>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <table>
+      <thead><tr><th>Day</th><th>Opens</th><th>Closes</th><th>Closed all day</th></tr></thead>
+      <tbody>
+      {% for h in hours %}
+      <tr>
+        <td>{{ day_names[h.day_of_week] }}</td>
+        <td><input type="time" name="open_{{ h.day_of_week }}" value="{{ h.open_time }}" step="1800" aria-label="{{ day_names[h.day_of_week] }} opens"></td>
+        <td><input type="time" name="close_{{ h.day_of_week }}" value="{{ h.close_time }}" step="1800" aria-label="{{ day_names[h.day_of_week] }} closes"></td>
+        <td><input type="checkbox" name="closed_{{ h.day_of_week }}" value="1" {% if h.is_closed %}checked{% endif %} aria-label="{{ day_names[h.day_of_week] }} closed"></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button type="submit">Save opening hours</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Closures</h2>
+  <p class="muted small-text">Block a date for the whole campus (bank holiday) or for one resource (maintenance).</p>
+  <form method="post" action="{{ url_for('admin.add_closure') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Date<input type="date" name="closure_date" required></label>
+    <label>Applies to<select name="resource_id"><option value="">Whole campus</option>
+      {% for r in resources %}<option value="{{ r.resource_id }}">{{ r.name }}</option>{% endfor %}</select></label>
+    <label>Reason<input name="reason" maxlength="120" placeholder="e.g. Bank holiday, PC upgrade"></label>
+    <button type="submit">Add closure</button>
+  </form>
+  <h3>Upcoming closures</h3>
+  <table>
+    <tbody>
+    {% for c in closures %}
+    <tr><td>{{ c.closure_date|nice_date }}</td><td>{{ c.resource_name or 'Whole campus' }}</td><td>{{ c.reason }}</td>
+      <td><form method="post" action="{{ url_for('admin.delete_closure', closure_id=c.closure_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="secondary small" type="submit">Remove</button></form></td></tr>
+    {% else %}
+    <tr><td class="muted">None scheduled.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+</div>
+{% endblock %}

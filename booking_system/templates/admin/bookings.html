@@ -1,0 +1,63 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<div class="row-between">
+  <h1>Bookings <span class="muted">({{ total }})</span></h1>
+  <div class="actions">
+    <a class="button secondary small" href="{{ url_for('admin.export_bookings', **args) }}">Export CSV</a>
+    <a class="button small" href="{{ url_for('admin.new_booking') }}">New booking</a>
+  </div>
+</div>
+
+<form method="get" class="filters card">
+  <label>Search<input name="q" value="{{ args.get('q', '') }}" placeholder="Name, University ID, space or #ref"></label>
+  <label>Type<select name="type_id"><option value="">All</option>
+    {% for t in types %}<option value="{{ t.type_id }}" {% if args.get('type_id') == t.type_id|string %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+  <label>Resource<select name="resource_id"><option value="">All</option>
+    {% for r in resources %}<option value="{{ r.resource_id }}" {% if args.get('resource_id') == r.resource_id|string %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></label>
+  <label>Status<select name="status_id"><option value="">All</option>
+    {% for s in statuses %}<option value="{{ s.status_id }}" {% if args.get('status_id') == s.status_id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
+  <label>Department<select name="department_id"><option value="">All</option>
+    {% for d in departments %}<option value="{{ d.department_id }}" {% if args.get('department_id') == d.department_id|string %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
+  <label>From<input type="date" name="from" value="{{ args.get('from', '') }}"></label>
+  <label>To<input type="date" name="to" value="{{ args.get('to', '') }}"></label>
+  <button type="submit" class="small">Filter</button>
+  <a href="{{ url_for('admin.bookings') }}" class="small">Clear</a>
+</form>
+
+<table class="data">
+  <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Booked by</th><th>Dept / course</th><th>Reason</th><th>Status</th><th><span class="sr">Actions</span></th></tr></thead>
+  <tbody>
+  {% for b in rows %}
+  <tr>
+    <td><a href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">#{{ b.booking_id }}</a></td>
+    <td>{{ b.booking_date|nice_date }}</td>
+    <td>{{ b.start_time }}–{{ b.end_time }}</td>
+    <td>{{ b.resource_name }}<br><span class="muted">{{ b.resource_type }}</span></td>
+    <td>{{ b.full_name }}{% if b.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}<br><span class="muted">{{ b.university_id }}</span></td>
+    <td>{{ b.user_department or '—' }}<br><span class="muted">{{ b.course or '' }}</span></td>
+    <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}</td>
+    <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td>
+    <td class="actions">
+      <a class="button secondary small" href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">Edit</a>
+      {% if b.status == 'Confirmed' %}
+      <form method="post" action="{{ url_for('admin.cancel_booking', booking_id=b.booking_id) }}" onsubmit="return confirm('Cancel booking #{{ b.booking_id }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="secondary small" type="submit">Cancel</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="9" class="muted">No bookings match these filters.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="{{ url_for('admin.bookings', page=page-1, **args) }}">← Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('admin.bookings', page=page+1, **args) }}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

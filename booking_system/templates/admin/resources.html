@@ -1,0 +1,26 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<div class="row-between">
+  <h1>Resources</h1>
+  <a class="button small" href="{{ url_for('admin.edit_resource') }}">Add resource</a>
+</div>
+<form method="get" class="inline-form">
+  <label>Type <select name="type_id" onchange="this.form.submit()"><option value="">All</option>
+    {% for t in types %}<option value="{{ t.type_id }}" {% if type_id == t.type_id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+  <noscript><button class="small">Filter</button></noscript>
+</form>
+<table class="data">
+  <thead><tr><th>Name</th><th>Type</th><th>Location</th><th>Department</th><th>Capacity</th><th>Step-free</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td>{{ r.name }}</td><td>{{ r.resource_type }}</td><td>{{ r.location }}</td>
+    <td>{{ r.department or 'Shared' }}</td><td>{{ r.capacity }}</td>
+    <td>{{ 'Yes' if r.accessible else 'No' }}</td>
+    <td>{% if r.active %}<span class="badge status-confirmed">Active</span>{% else %}<span class="badge status-cancelled">Inactive</span>{% endif %}</td>
+    <td><a class="button secondary small" href="{{ url_for('admin.edit_resource', resource_id=r.resource_id) }}">Edit</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

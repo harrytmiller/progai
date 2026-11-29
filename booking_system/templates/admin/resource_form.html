@@ -1,0 +1,33 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>{% if resource %}Edit {{ resource.name }}{% else %}Add resource{% endif %}</h1>
+<form method="post" class="card form-grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Name<input name="name" value="{{ form.get('name', '') }}" required maxlength="80"></label>
+  <label>Type<select name="type_id" required>
+    {% for t in types %}<option value="{{ t.type_id }}" {% if form.get('type_id')|string == t.type_id|string %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+  <label>Location<input name="location" value="{{ form.get('location', '') }}" maxlength="120"></label>
+  <label>Department<select name="department_id"><option value="">Shared (all departments)</option>
+    {% for d in departments %}<option value="{{ d.department_id }}" {% if form.get('department_id')|string == d.department_id|string %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
+  <label>Capacity (people)<input type="number" name="capacity" min="1" max="500" value="{{ form.get('capacity', 1) }}" required></label>
+  <label class="check"><input type="checkbox" name="accessible" value="1" {% if form.get('accessible') %}checked{% endif %}> Step-free access</label>
+  <label class="check"><input type="checkbox" name="active" value="1" {% if form.get('active') %}checked{% endif %}> Active (can be booked)</label>
+  <div class="full actions">
+    <button type="submit">Save</button>
+    <a href="{{ url_for('admin.resources') }}">Back</a>
+  </div>
+</form>
+{% if resource %}
+<details class="danger-zone">
+  <summary>Delete resource</summary>
+  {% if booking_count %}
+  <p>This resource has {{ booking_count }} booking(s) in its history. Untick <em>Active</em> instead so reports keep that history.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('admin.delete_resource', resource_id=resource.resource_id) }}" onsubmit="return confirm('Delete {{ resource.name }}?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="danger small" type="submit">Delete resource</button>
+  </form>
+  {% endif %}
+</details>
+{% endif %}
+{% endblock %}
