@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Notifications · Campus Resource Booking{% endblock %}
+{% block main_class %}page narrow{% endblock %}
+{% block content %}
+<div class="row-between">
+  <h1>Notifications</h1>
+  {% if rows %}
+  <form method="post" action="{{ url_for('account.mark_notifications_read') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="secondary small" type="submit">Mark all as read</button>
+  </form>
+  {% endif %}
+</div>
+{% for n in rows %}
+<article class="card notification{% if not n.read_at %} unread{% endif %}">
+  <h2 class="h3">{% if not n.read_at %}<span class="badge status-confirmed">New</span> {% endif %}{{ n.subject }}</h2>
+  <p>{{ n.body }}</p>
+  <p class="muted small-text">{{ n.created_at }}{% if n.link %} · <a href="{{ n.link }}">Open</a>{% endif %}</p>
+</article>
+{% else %}
+<p class="muted">No notifications yet. Booking confirmations, reminders and changes will appear here (and by email).</p>
+{% endfor %}
+{% endblock %}

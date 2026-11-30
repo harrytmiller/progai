@@ -4,15 +4,14 @@ from booking_system import create_app
 from booking_system.db import Status
 from booking_system.repositories import BookingRepository, SettingsRepository
 
-from .conftest import NOW, PASSWORD, THURSDAY
+from .conftest import NOW, PASSWORD, STRONG, THURSDAY, code_from_email
 
 
-def test_home_page_has_no_login_link(client):
+def test_home_page_links_to_login_and_register(client):
     html = client.get("/").get_data(as_text=True)
-    assert "Book campus learning spaces" in html
-    assert 'href="/login"' not in html
+    assert "learning spaces" in html and "in one place" in html
+    assert 'href="/login"' in html             # a clear way to log in (review finding)
     assert 'href="/register"' in html          # register is linked while it's open
-    assert "<footer" not in html
 
 
 def test_booking_page_changes_with_login(client, login):
@@ -42,17 +41,18 @@ def test_login_does_not_redirect_offsite(client):
 def test_register_creates_student(client, conn):
     res = client.post("/register", data={
         "full_name": "New Person", "university_id": "3456789", "email": "new@uni.ac.uk",
-        "department_id": "1", "course": "MSc AI", "password": "abcdefg1",
-        "confirm_password": "abcdefg1", "privacy": "1"})
+        "department_id": "1", "course": "MSc AI", "password": STRONG,
+        "confirm_password": STRONG, "privacy": "1"})
     assert res.status_code == 302
+    client.post("/register/verify", data={"code": code_from_email(conn, "new@uni.ac.uk")})
     row = conn.execute("SELECT role FROM users WHERE email = 'new@uni.ac.uk'").fetchone()
     assert row["role"] == "student"
 
 
 def test_register_validation_error(client):
     res = client.post("/register", data={"full_name": "X", "university_id": "12",
-                                         "email": "x@uni.ac.uk", "password": "abcdefg1",
-                                         "confirm_password": "abcdefg1", "course": "c",
+                                         "email": "x@uni.ac.uk", "password": STRONG,
+                                         "confirm_password": STRONG, "course": "c",
                                          "privacy": "1"})
     assert res.status_code == 400
     assert "7 digits" in res.get_data(as_text=True)
@@ -218,14 +218,14 @@ def test_update_details(client, login, data, conn):
 
 def test_change_password(client, login, data):
     login("alice@uni.ac.uk")
-    res = client.post("/account/password", data={"current": "wrong", "new": "newpass99",
-                                                 "confirm": "newpass99"}, follow_redirects=True)
+    res = client.post("/account/password", data={"current": "wrong", "new": STRONG,
+                                                 "confirm": STRONG}, follow_redirects=True)
     assert "incorrect" in res.get_data(as_text=True)
-    client.post("/account/password", data={"current": PASSWORD, "new": "newpass99",
-                                           "confirm": "newpass99"})
+    client.post("/account/password", data={"current": PASSWORD, "new": STRONG,
+                                           "confirm": STRONG})
     client.post("/logout")
     assert client.post("/login", data={"email": "alice@uni.ac.uk",
-                                       "password": "newpass99"}).status_code == 302
+                                       "password": STRONG}).status_code == 302
 
 
 def test_delete_account_needs_password(client, login, data, conn):
@@ -245,10 +245,15 @@ GUEST = {"full_name": "Gina Guest", "university_id": "7654321", "email": "gina@u
 
 
 def guest_book(client, resource_id, start="10:00", duration="60", **extra):
+    """Book as a guest, including entering the code emailed to the guest."""
     form = {"date": THURSDAY.isoformat(), "start": start, "duration": duration,
             "attendees": "1", "resource_id": resource_id, "reason": "Individual study",
             **GUEST, **extra}
-    return client.post("/book", data=form)
+    res = client.post("/book", data=form)
+    if res.headers.get("Location", "").endswith("/book/verify"):
+        conn = client.application.config["TEST_CONN"]
+        res = client.post("/book/verify", data={"code": code_from_email(conn, form["email"])})
+    return res
 
 
 def test_guest_can_book_without_account(client, data, conn):
@@ -282,9 +287,10 @@ def test_guest_cannot_use_a_registered_persons_details(client, data, conn):
 def test_returning_guest_reuses_record_and_fair_use_applies(client, data, conn):
     SettingsRepository(conn).set("max_active_bookings", 1)
     guest_book(client, data["room"], start="10:00")
-    res = guest_book(client, data["room"], start="12:00")
+    res = guest_book(client, data["room"], start="12:00")   # returning guest: code, then limit
     assert "/booking/" not in res.headers["Location"]     # limit of 1 reached
     assert conn.execute("SELECT COUNT(*) FROM users WHERE is_guest = 1").fetchone()[0] == 1
+    assert BookingRepository(conn).search()[1] == 1
 
 
 def test_guest_cannot_log_in(client, data):
@@ -317,8 +323,8 @@ def test_registered_users_bookings_have_no_guest_link(client, data, conn):
 
 def test_guest_can_register_and_keep_bookings(client, data, conn):
     guest_book(client, data["room"])
-    client.post("/register", data={**GUEST, "password": "abcdefg1",
-                                   "confirm_password": "abcdefg1"})
+    client.post("/register", data={**GUEST, "password": STRONG, "confirm_password": STRONG})
+    client.post("/register/verify", data={"code": code_from_email(conn, "gina@uni.ac.uk")})
     user = conn.execute("SELECT * FROM users WHERE email = 'gina@uni.ac.uk'").fetchone()
     assert user["is_guest"] == 0
     assert "Study Room 1" in client.get("/account/").get_data(as_text=True)

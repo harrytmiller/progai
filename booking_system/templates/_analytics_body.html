@@ -1,0 +1,73 @@
+{# Shared by admin/analytics.html and staff/analytics.html #}
+{% macro csv(name) %}<a class="small-text" href="{{ url_for(export_endpoint, dataset=name, **{'from': report.date_from, 'to': report.date_to, 'department_id': filters.department_id or '', 'type_id': filters.type_id or ''}) }}">Download CSV</a>{% endmacro %}
+{% macro chart(key, title, note='', dataset=None) %}
+<section class="viz-card" aria-labelledby="{{ key }}-h">
+  <h2 id="{{ key }}-h">{{ title }}</h2>
+  {% if note %}<p class="muted small-text">{{ note }}</p>{% endif %}
+  {{ charts[key].svg|safe }}
+  {% if charts[key].rows %}
+  <details class="viz-table"><summary>Show as a table</summary>
+    <table class="data"><thead><tr>{% for h in charts[key].headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in charts[key].rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+  </details>
+  {% endif %}
+  {{ csv(dataset or key) }}
+</section>
+{% endmacro %}
+
+<h1>Analytics{% if staff_view %} · your department's resources{% endif %}</h1>
+<p class="muted">{{ report.date_from|nice_date }} to {{ report.date_to|nice_date }}</p>
+
+<form method="get" class="filters card" aria-label="Analytics filters">
+  <label>From<input type="date" name="from" value="{{ report.date_from }}"></label>
+  <label>To<input type="date" name="to" value="{{ report.date_to }}"></label>
+  <label>Department (of the person)<select name="department_id"><option value="">All</option>
+    {% for d in departments %}<option value="{{ d.department_id }}" {% if filters.department_id == d.department_id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
+  <label>Resource type<select name="type_id"><option value="">All</option>
+    {% for t in types %}<option value="{{ t.type_id }}" {% if filters.type_id == t.type_id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+  <button type="submit" class="small">Update</button>
+</form>
+
+{% set s = report.summary %}
+<div class="stats" aria-label="Summary">
+  <div class="stat"><span class="stat-value">{{ s.total }}</span><span class="stat-label">bookings</span></div>
+  <div class="stat"><span class="stat-value">{{ '%.0f'|format(s.booked_hours) }}</span><span class="stat-label">hours held</span></div>
+  <div class="stat"><span class="stat-value">{{ s.people }}</span><span class="stat-label">people</span></div>
+  <div class="stat"><span class="stat-value">{{ '{:.0%}'.format(s.no_show_rate) }}</span><span class="stat-label">no-show rate</span></div>
+  <div class="stat"><span class="stat-value">{{ '{:.0%}'.format(s.cancellation_rate) }}</span><span class="stat-label">cancelled</span></div>
+</div>
+
+{% if report.insights %}
+<section class="panel insights" aria-labelledby="ins-h">
+  <h2 id="ins-h">What the data says</h2>
+  <ul>{% for line in report.insights %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<div class="viz-grid">
+  {{ chart('utilisation', 'Utilisation by resource', "Share of each resource's open hours that was booked (no-shows included, cancellations not).") }}
+  {{ chart('heatmap', 'Busiest times', 'How many bookings held each hour of the week. Darker is busier; hover a cell for the number.', 'peak_times') }}
+  {{ chart('weekly', 'Bookings per week', 'Weeks marked * are only partly inside the chosen period, so their totals are lower.') }}
+  {{ chart('no_shows', 'No-show rate by resource', 'No-shows divided by bookings whose outcome is known (completed or no-show).') }}
+  {{ chart('by_type', 'By resource type') }}
+  {{ chart('by_department', 'By department') }}
+  {{ chart('lead_time', 'How far ahead people book') }}
+  <section class="viz-card" aria-labelledby="status-h">
+    <h2 id="status-h">Outcomes</h2>
+    <table class="data">
+      <thead><tr><th>Status</th><th>Bookings</th><th>Share</th></tr></thead>
+      <tbody>{% for r in report.by_status %}<tr><td><span class="badge status-{{ r.label|lower }}">{{ r.label }}</span></td><td>{{ r.count }}</td><td>{{ '{:.0%}'.format(r.count / s.total) if s.total else '—' }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {{ csv('by_status') }}
+  </section>
+</div>
+
+<details class="panel">
+  <summary>How these numbers are calculated</summary>
+  <ul class="small-text">
+    <li><strong>Bookings</strong> counts everything in the period, including cancellations. Charts by type, department and time count only bookings that held a slot (not cancelled).</li>
+    <li><strong>Utilisation</strong> = hours held ÷ hours the resource was open, using campus or resource opening hours and removing closures.</li>
+    <li><strong>No-show rate</strong> = no-shows ÷ (completed + no-shows).</li>
+    <li>Reports show counts only. Names appear only in the booking list and student records, which only admins can open.</li>
+  </ul>
+</details>

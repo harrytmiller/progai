@@ -7,8 +7,11 @@
   <a href="{{ url_for('admin.bookings') }}" {% if 'booking' in ep %}aria-current="page"{% endif %}>Bookings</a>
   <a href="{{ url_for('admin.resources') }}" {% if 'resource' in ep %}aria-current="page"{% endif %}>Resources</a>
   <a href="{{ url_for('admin.availability') }}" {% if 'availability' in ep or 'closure' in ep %}aria-current="page"{% endif %}>Availability</a>
-  <a href="{{ url_for('admin.users') }}" {% if 'user' in ep or 'role' in ep %}aria-current="page"{% endif %}>Users</a>
+  <a href="{{ url_for('admin.users') }}" {% if 'user' in ep or 'role' in ep or 'no_shows' in ep %}aria-current="page"{% endif %}>Users</a>
+  <a href="{{ url_for('admin.analytics') }}" {% if 'analytics' in ep %}aria-current="page"{% endif %}>Analytics</a>
   <a href="{{ url_for('admin.settings') }}" {% if ep == 'admin.settings' %}aria-current="page"{% endif %}>Settings</a>
+  <a href="{{ url_for('admin.activity') }}" {% if ep == 'admin.activity' %}aria-current="page"{% endif %}>Activity</a>
+  <a href="{{ url_for('admin.outbox') }}" {% if ep == 'admin.outbox' %}aria-current="page"{% endif %}>Outbox</a>
 </nav>
 {% block admin %}{% endblock %}
 {% endblock %}

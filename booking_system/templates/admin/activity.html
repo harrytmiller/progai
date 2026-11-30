@@ -1,0 +1,24 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Activity log</h1>
+<p class="muted">Every change to a booking is recorded here, including deletions, with who made it. "System" means housekeeping (for example a booking recorded as a no-show) or the waiting list.</p>
+<form method="get" class="inline-form">
+  <label>Action<select name="action" data-autosubmit><option value="">All</option>
+    {% for a in ['created', 'rescheduled', 'cancelled', 'status_changed', 'checked_in', 'edited', 'deleted', 'waitlist_booked', 'series_created'] %}
+    <option value="{{ a }}" {% if action == a %}selected{% endif %}>{{ a|replace('_', ' ') }}</option>{% endfor %}</select></label>
+  <noscript><button class="small">Filter</button></noscript>
+</form>
+<table class="data">
+  <thead><tr><th>When</th><th>Booking</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for e in rows %}
+  <tr><td>{{ e.created_at }}</td>
+    <td>{% if e.booking_id %}<a href="{{ url_for('admin.edit_booking', booking_id=e.booking_id) }}">#{{ e.booking_id }}</a>{% else %}—{% endif %}</td>
+    <td>{{ e.actor_name or 'System' }}{% if e.actor_role %} <span class="muted">({{ e.actor_role }})</span>{% endif %}</td>
+    <td>{{ e.action|replace('_', ' ') }}</td><td>{{ e.details }}</td></tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">Nothing recorded yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

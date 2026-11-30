@@ -33,14 +33,14 @@
     <td>{{ b.booking_date|nice_date }}</td>
     <td>{{ b.start_time }}–{{ b.end_time }}</td>
     <td>{{ b.resource_name }}<br><span class="muted">{{ b.resource_type }}</span></td>
-    <td>{{ b.full_name }}{% if b.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}<br><span class="muted">{{ b.university_id }}</span></td>
+    <td><a href="{{ url_for('admin.user_record', user_id=b.user_id) }}">{{ b.full_name }}</a>{% if b.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}<br><span class="muted">{{ b.university_id }}</span></td>
     <td>{{ b.user_department or '—' }}<br><span class="muted">{{ b.course or '' }}</span></td>
     <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}</td>
-    <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td>
+    <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><span class="muted small-text">checked in</span>{% endif %}</td>
     <td class="actions">
       <a class="button secondary small" href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">Edit</a>
       {% if b.status == 'Confirmed' %}
-      <form method="post" action="{{ url_for('admin.cancel_booking', booking_id=b.booking_id) }}" onsubmit="return confirm('Cancel booking #{{ b.booking_id }}?')">
+      <form method="post" action="{{ url_for('admin.cancel_booking', booking_id=b.booking_id) }}" data-confirm="Cancel booking #{{ b.booking_id }}?">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="secondary small" type="submit">Cancel</button>
       </form>

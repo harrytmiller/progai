@@ -99,11 +99,23 @@ def test_resource_list_filters(conn, data):
     assert {r["name"] for r in repo.list(type_id=data["types"]["Study room"])} == {"Study Room 1"}
 
 
-def test_deleting_user_removes_their_bookings(conn, data):
+def test_deleting_user_with_bookings_is_refused(conn, data):
+    """History is kept: people with bookings are anonymised, not deleted."""
     BookingRepository(conn).create(data["alice"], data["room"], "2026-11-19",
                                    "10:00", "11:00", "Other")
-    UserRepository(conn).delete(data["alice"])
-    assert BookingRepository(conn).search()[1] == 0
+    with pytest.raises(sqlite3.IntegrityError):
+        UserRepository(conn).delete(data["alice"])
+    assert BookingRepository(conn).search()[1] == 1
+
+
+def test_anonymise_keeps_bookings_but_erases_personal_data(conn, data):
+    BookingRepository(conn).create(data["alice"], data["room"], "2026-11-19",
+                                   "10:00", "11:00", "Other")
+    UserRepository(conn).anonymise(data["alice"], "2026-11-18T09:00")
+    user = UserRepository(conn).get(data["alice"])
+    assert user["full_name"] == "Deleted user" and "alice" not in user["email"]
+    assert user["password_hash"] == "" and user["anonymised_at"]
+    assert BookingRepository(conn).search()[1] == 1
 
 
 def test_duplicate_email_rejected(conn, data):

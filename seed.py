@@ -6,9 +6,10 @@
 All bookings go through BookingService, so the seeded data obeys the same
 clash and opening-hours rules as the live app (clashing attempts are skipped).
 
-Demo accounts:
-    admin@uni.ac.uk   / admin1234     (admin)
-    student@uni.ac.uk / student1234   (student, University ID 1000001)
+Demo accounts (passwords meet the password policy):
+    admin@uni.ac.uk   / Admin-demo-2026     (admin)
+    staff@uni.ac.uk   / Staff-demo-2026     (staff, WMG)
+    student@uni.ac.uk / Student-demo-2026   (student, University ID 1000001)
 """
 
 import argparse
@@ -18,13 +19,17 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
-from booking_system.db import Status, connect, init_db
-from booking_system.repositories import (BookingRepository, DepartmentRepository,
-                                         ResourceRepository, UserRepository)
+from booking_system.db import Status, connect, init_db, transaction
+from booking_system.repositories import (AvailabilityRepository, DepartmentRepository,
+                                         ResourceRepository, UserRepository,
+                                         WaitlistRepository)
 from booking_system.services import BookingError, BookingRequest, BookingService
 from booking_system.validation import from_minutes
 
 DB_PATH = Path(__file__).with_name("bookings.db")
+ADMIN_PASSWORD = "Admin-demo-2026"
+STAFF_PASSWORD = "Staff-demo-2026"
+STUDENT_PASSWORD = "Student-demo-2026"
 
 DEPARTMENTS = {
     "WMG": ["MSc Applied Artificial Intelligence", "MSc Cyber Security Management",
@@ -97,11 +102,15 @@ def seed(db_path=DB_PATH, today=None, weeks_back=9, weeks_ahead=2, rng_seed=42):
 
     users = UserRepository(conn)
     users.create("9000001", "Learning Resources Admin", "admin@uni.ac.uk",
-                 generate_password_hash("admin1234"), role="admin")
-    users.create("1000001", "Demo Student", "student@uni.ac.uk",
-                 generate_password_hash("student1234"), role="student",
-                 department_id=dept_ids["WMG"], course="MSc Applied Artificial Intelligence")
-    shared_hash = generate_password_hash("student1234")  # hashing is slow; reuse for demo users
+                 generate_password_hash(ADMIN_PASSWORD), role="admin")
+    staff_id = users.create("8000001", "Sam Okafor", "staff@uni.ac.uk",
+                            generate_password_hash(STAFF_PASSWORD), role="staff",
+                            department_id=dept_ids["WMG"])
+    demo_id = users.create("1000001", "Demo Student", "student@uni.ac.uk",
+                           generate_password_hash(STUDENT_PASSWORD), role="student",
+                           department_id=dept_ids["WMG"],
+                           course="MSc Applied Artificial Intelligence")
+    shared_hash = generate_password_hash(STUDENT_PASSWORD)  # hashing is slow; reuse it
     student_ids = []
     dept_weights = {"WMG": 6, "Computer Science": 4, "Engineering": 3, "Business School": 3,
                     "Life Sciences": 2, "History": 1}
@@ -126,11 +135,28 @@ def seed(db_path=DB_PATH, today=None, weeks_back=9, weeks_ahead=2, rng_seed=42):
 
     # Fixed "now" so seeded future bookings are always in the future.
     service = BookingService(conn, clock=lambda: datetime.combine(today, datetime.min.time()))
-    service.availability.add_closure((today + timedelta(days=(7 - today.weekday()) % 7 + 7)).isoformat(),
-                                     "PC upgrade", res[6][0])
+    next_monday = today + timedelta(days=(7 - today.weekday()) % 7 + 7)
+    service.availability.add_closure(next_monday.isoformat(), "PC upgrade", res[6][0])
+    service.availability.add_closure((next_monday + timedelta(days=2)).isoformat(), "Fire drill",
+                                     None, "12:00", "13:00")
+    # The Engineering Design Lab keeps shorter hours than the campus (per-resource hours)
+    hours = AvailabilityRepository(conn)
+    for dow in range(5):
+        hours.set_resource_hours(res[7][0], dow, "10:00", "18:00", False)
+    for dow in (5, 6):
+        hours.set_resource_hours(res[7][0], dow, "10:00", "17:00", True)
 
     start_day = today - timedelta(weeks=weeks_back)
     end_day = today + timedelta(weeks=weeks_ahead)
+    with transaction(conn):        # one transaction for the whole run: much faster
+        created, skipped = _bookings(conn, service, rng, res, student_ids, keen, start_day,
+                                     end_day, today)
+        _demo_extras(conn, service, res, staff_id, demo_id, today)
+    conn.close()
+    return created, skipped
+
+
+def _bookings(conn, service, rng, res, student_ids, keen, start_day, end_day, today):
     created = skipped = 0
     d = start_day
     while d <= end_day:
@@ -153,25 +179,86 @@ def seed(db_path=DB_PATH, today=None, weeks_back=9, weeks_ahead=2, rng_seed=42):
                 req = BookingRequest(rid, d, from_minutes(start),
                                      from_minutes(start + duration), reason, attendees)
                 try:
-                    booking_id = service.create(user, req, enforce_policy=False)
+                    booking_id = service.create(user, req, enforce_policy=False, notify=False)
                     break
                 except BookingError:
                     skipped += 1
             if booking_id is None:
                 continue
             created += 1
+            # realistic lead time: most bookings are made 0-7 days ahead
+            lead = min(rng.choices([0, 1, 2, 3, 5, 7, 10, 14], [3, 4, 3, 2, 2, 2, 1, 1])[0],
+                       max((d - start_day).days, 0))
+            made = f"{d - timedelta(days=lead)} {rng.randint(8, 20):02d}:{rng.randint(0, 59):02d}:00"
+            conn.execute("UPDATE bookings SET created_at = ? WHERE booking_id = ?",
+                         (made, booking_id))
             roll = rng.random()
             cancel_rate = 0.20 if rtype == "Group-work space" else 0.10
             if roll < cancel_rate:
                 service.bookings.update(booking_id, status_id=Status.CANCELLED)
             elif d < today:
-                status = Status.NO_SHOW if roll < cancel_rate + 0.07 else Status.COMPLETED
-                service.bookings.update(booking_id, status_id=status)
+                if roll < cancel_rate + 0.07:
+                    service.bookings.update(booking_id, status_id=Status.NO_SHOW)
+                else:
+                    service.bookings.update(booking_id, status_id=Status.COMPLETED,
+                                            checked_in_at=f"{d}T{from_minutes(start)}")
+            elif d == date.today() and roll > cancel_rate + 0.07 and \
+                    datetime.combine(d, datetime.min.time()) + timedelta(minutes=start) <= datetime.now():
+                # today's bookings that have already started: most people turned up
+                service.bookings.update(booking_id, checked_in_at=f"{d}T{from_minutes(start)}")
         d += timedelta(days=1)
-
-    BookingRepository(conn).mark_past_completed(today.isoformat())
-    conn.close()
     return created, skipped
+
+
+def _demo_extras(conn, service, res, staff_id, demo_id, today):
+    """Things the demo should show: a no-show counter, a recurring series,
+    someone on a waiting list."""
+    def book_somewhere(day, status=None):
+        """Book the demo student into the first free study space and hour that day."""
+        for rid in (res[0][0], res[2][0], res[3][0], res[16][0]):
+            for hour in range(9, 19):
+                try:
+                    bid = service.create(demo_id, BookingRequest(
+                        rid, day, f"{hour:02d}:00", f"{hour + 1:02d}:00", "Individual study", 1),
+                        enforce_policy=False, notify=False)
+                except BookingError:
+                    continue
+                if status == Status.COMPLETED:
+                    service.bookings.update(bid, status_id=status,
+                                            checked_in_at=f"{day}T{hour:02d}:00")
+                elif status:
+                    service.bookings.update(bid, status_id=status)
+                return bid
+        return None
+
+    def weekday(offset):
+        day = today + timedelta(days=offset)
+        while day.weekday() >= 5:
+            day += timedelta(days=1 if offset > 0 else -1)
+        return day
+
+    for offset in (-12, -6):           # two completed visits ...
+        book_somewhere(weekday(offset), Status.COMPLETED)
+    book_somewhere(weekday(-3), Status.NO_SHOW)   # ... one recent no-show (shows the counter)
+    # ... and one upcoming booking to reschedule or cancel. Kept to one so that even if
+    # the data is seeded days before the demo and it ages into a no-show, the demo
+    # student stays below the 3-no-show limit and can still book live.
+    book_somewhere(weekday(3))
+    first = today + timedelta(days=(3 - today.weekday()) % 7 or 7)   # next Thursday
+    try:                               # a weekly Python clinic run by staff
+        service.create_series(staff_id, res[15][0], first, "16:00", "17:00", occurrences=6,
+                              interval_weeks=1, reason="Teaching or workshop", attendees=1,
+                              actor_id=staff_id)
+    except BookingError:
+        pass
+    tomorrow = today + timedelta(days=1)
+    taken = service.bookings.for_resource_on(res[1][0], tomorrow.isoformat())
+    if taken:                          # the demo student waits for the busiest study room
+        b = taken[0]
+        WaitlistRepository(conn).add(demo_id, res[1][0], tomorrow.isoformat(), b["start_time"],
+                                     b["end_time"], "Individual study", 1)
+    conn.execute("DELETE FROM notifications")   # seeding shouldn't leave a pile of alerts
+    conn.execute("DELETE FROM emails")
 
 
 if __name__ == "__main__":
@@ -181,7 +268,13 @@ if __name__ == "__main__":
     if DB_PATH.exists():
         if not args.reset:
             raise SystemExit(f"{DB_PATH.name} already exists. Use --reset to recreate it.")
-        DB_PATH.unlink()
+        # WAL mode keeps two side files next to the database; remove them too,
+        # or SQLite could replay stale changes into the fresh database.
+        # (Stop the web server first so it doesn't hold the old files open.)
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{DB_PATH}{suffix}").unlink(missing_ok=True)
     made, clashes = seed()
     print(f"Created {made} bookings ({clashes} clashing attempts rejected by the rules).")
-    print("Admin: admin@uni.ac.uk / admin1234   Student: student@uni.ac.uk / student1234")
+    print("Dates are relative to today: run this again right before a demo.")
+    print(f"Admin: admin@uni.ac.uk / {ADMIN_PASSWORD}   Staff: staff@uni.ac.uk / "
+          f"{STAFF_PASSWORD}   Student: student@uni.ac.uk / {STUDENT_PASSWORD}")

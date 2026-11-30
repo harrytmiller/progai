@@ -1,0 +1,37 @@
+{% extends "staff/base_staff.html" %}
+{% block staff %}
+<h1>Recurring booking</h1>
+<p class="muted">Book the same space at the same time every week (or fortnight), for example a weekly clinic or workshop. Each date must pass the normal rules (open, not already booked, fits the room); dates that don't are skipped and listed. Fair-use limits don't apply to series.</p>
+
+{% if result %}
+<section class="card" aria-live="polite">
+  <h2>{{ result.created|length }} of {{ result.occurrences }} dates booked</h2>
+  {% if result.skipped %}
+  <p>Skipped:</p>
+  <ul>{% for day, why in result.skipped %}<li>{{ day.strftime('%a') }} {{ day.day }} {{ day.strftime('%b') }}: {{ why }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}
+
+<form method="post" class="card form-grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="form_token" value="{{ form_token() }}">
+  {% if can('manage_bookings') %}
+  <label>For someone else <span class="hint">University ID (blank = you)</span><input name="university_id" value="{{ form.get('university_id', '') }}" pattern="\d{7}" inputmode="numeric"></label>
+  {% endif %}
+  <label>Resource<select name="resource_id" required>
+    {% for r in resources %}<option value="{{ r.resource_id }}" {% if form.get('resource_id')|string == r.resource_id|string %}selected{% endif %}>{{ r.name }} ({{ r.resource_type }}, up to {{ r.capacity }})</option>{% endfor %}
+  </select></label>
+  <label>First date<input type="date" name="first_date" min="{{ today.isoformat() }}" value="{{ form.get('first_date', '') }}" required></label>
+  <label>Start<input type="time" name="start_time" step="1800" value="{{ form.get('start_time', '') }}" required></label>
+  <label>End<input type="time" name="end_time" step="1800" value="{{ form.get('end_time', '') }}" required></label>
+  <label>Number of dates<input type="number" name="occurrences" min="2" max="52" value="{{ form.get('occurrences', 10) }}" required></label>
+  <label>Repeat every<select name="interval_weeks">
+    <option value="1" {% if form.get('interval_weeks')|string == '1' %}selected{% endif %}>week</option>
+    <option value="2" {% if form.get('interval_weeks')|string == '2' %}selected{% endif %}>2 weeks</option></select></label>
+  <label>People<input type="number" name="attendees" min="1" max="500" value="{{ form.get('attendees', 1) }}" required></label>
+  <label>Reason<select name="reason" required>
+    {% for reason in reasons %}<option {% if form.get('reason', 'Teaching or workshop') == reason %}selected{% endif %}>{{ reason }}</option>{% endfor %}</select></label>
+  <div class="full actions"><button type="submit" data-busy-text="Booking…">Book the series</button></div>
+</form>
+{% endblock %}

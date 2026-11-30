@@ -17,11 +17,12 @@
       {% endfor %}
     </select></label>
   <label>Course<input name="course" value="{{ form.get('course', '') }}" required maxlength="120" placeholder="e.g. MSc Applied Artificial Intelligence"></label>
-  <label><span>Password <span class="hint">8+ characters, letters and numbers</span></span>
-    <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
-  <label>Confirm password<input type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
+  <label><span>Password <span class="hint">10+ characters, letters and numbers, not a common password or your name</span></span>
+    <input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
+  <label>Confirm password<input type="password" name="confirm_password" required minlength="10" autocomplete="new-password"></label>
   <label class="check"><input type="checkbox" name="privacy" value="1" {% if form.get('privacy') %}checked{% endif %}>
     I understand my ID, name, email, department and course are stored with my bookings and can be seen by the Learning Resources team.</label>
   <button type="submit">Create account</button>
 </form>
+<p class="muted small-text">We'll email you a 6-digit code to confirm the address is yours. Already registered? <a href="{{ url_for('auth.login') }}">Log in</a>.</p>
 {% endblock %}

@@ -5,7 +5,7 @@
   <a class="button small" href="{{ url_for('admin.edit_resource') }}">Add resource</a>
 </div>
 <form method="get" class="inline-form">
-  <label>Type <select name="type_id" onchange="this.form.submit()"><option value="">All</option>
+  <label>Type <select name="type_id" data-autosubmit><option value="">All</option>
     {% for t in types %}<option value="{{ t.type_id }}" {% if type_id == t.type_id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
   <noscript><button class="small">Filter</button></noscript>
 </form>

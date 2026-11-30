@@ -25,20 +25,25 @@
 
 <section class="panel">
   <h2>Closures</h2>
-  <p class="muted small-text">Block a date for the whole campus (bank holiday) or for one resource (maintenance).</p>
+  <p class="muted small-text">Block a date (or part of it) for the whole campus (bank holiday, fire drill) or for one resource (maintenance). Per-resource weekly hours are set on each resource's page.</p>
   <form method="post" action="{{ url_for('admin.add_closure') }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Date<input type="date" name="closure_date" required></label>
     <label>Applies to<select name="resource_id"><option value="">Whole campus</option>
       {% for r in resources %}<option value="{{ r.resource_id }}">{{ r.name }}</option>{% endfor %}</select></label>
+    <div class="grid2 tight">
+      <label>From <span class="hint">(blank = all day)</span><input type="time" name="start_time" step="1800"></label>
+      <label>Until<input type="time" name="end_time" step="1800"></label>
+    </div>
     <label>Reason<input name="reason" maxlength="120" placeholder="e.g. Bank holiday, PC upgrade"></label>
+    <label class="check"><input type="checkbox" name="cancel_affected" value="1" checked> Cancel bookings it affects and notify the people involved</label>
     <button type="submit">Add closure</button>
   </form>
   <h3>Upcoming closures</h3>
   <table>
     <tbody>
     {% for c in closures %}
-    <tr><td>{{ c.closure_date|nice_date }}</td><td>{{ c.resource_name or 'Whole campus' }}</td><td>{{ c.reason }}</td>
+    <tr><td>{{ c.closure_date|nice_date }}{% if c.start_time %}<br><span class="muted">{{ c.start_time }}–{{ c.end_time }}</span>{% endif %}</td><td>{{ c.resource_name or 'Whole campus' }}</td><td>{{ c.reason }}</td>
       <td><form method="post" action="{{ url_for('admin.delete_closure', closure_id=c.closure_id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="secondary small" type="submit">Remove</button></form></td></tr>

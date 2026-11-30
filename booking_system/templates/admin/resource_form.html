@@ -18,12 +18,37 @@
   </div>
 </form>
 {% if resource %}
+<section class="panel" aria-labelledby="hours-h">
+  <h2 id="hours-h">Opening hours for this resource</h2>
+  <p class="muted small-text">Leave a day on campus hours, or tick "Own hours" to set different times (for example a lab that opens later, or equipment only available on weekdays).</p>
+  <form method="post" action="{{ url_for('admin.resource_hours', resource_id=resource.resource_id) }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <table>
+      <thead><tr><th>Day</th><th>Campus hours</th><th>Own hours</th><th>Opens</th><th>Closes</th><th>Closed</th></tr></thead>
+      <tbody>
+      {% for h in campus_hours %}
+      {% set own = own_hours.get(h.day_of_week) %}
+      <tr>
+        <td>{{ day_names[h.day_of_week] }}</td>
+        <td class="muted">{% if h.is_closed %}Closed{% else %}{{ h.open_time }}–{{ h.close_time }}{% endif %}</td>
+        <td><input type="checkbox" name="custom_{{ h.day_of_week }}" value="1" {% if own %}checked{% endif %} aria-label="Own hours on {{ day_names[h.day_of_week] }}"></td>
+        <td><input type="time" name="open_{{ h.day_of_week }}" value="{{ own.open_time if own else h.open_time }}" step="1800" aria-label="{{ day_names[h.day_of_week] }} opens"></td>
+        <td><input type="time" name="close_{{ h.day_of_week }}" value="{{ own.close_time if own else h.close_time }}" step="1800" aria-label="{{ day_names[h.day_of_week] }} closes"></td>
+        <td><input type="checkbox" name="closed_{{ h.day_of_week }}" value="1" {% if own and own.is_closed %}checked{% endif %} aria-label="Closed on {{ day_names[h.day_of_week] }}"></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button type="submit" class="small">Save resource hours</button>
+  </form>
+</section>
+
 <details class="danger-zone">
   <summary>Delete resource</summary>
   {% if booking_count %}
   <p>This resource has {{ booking_count }} booking(s) in its history. Untick <em>Active</em> instead so reports keep that history.</p>
   {% else %}
-  <form method="post" action="{{ url_for('admin.delete_resource', resource_id=resource.resource_id) }}" onsubmit="return confirm('Delete {{ resource.name }}?')">
+  <form method="post" action="{{ url_for('admin.delete_resource', resource_id=resource.resource_id) }}" data-confirm="Delete {{ resource.name }}?">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="danger small" type="submit">Delete resource</button>
   </form>

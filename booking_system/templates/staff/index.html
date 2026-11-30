@@ -1,0 +1,41 @@
+{% extends "staff/base_staff.html" %}
+{% block staff %}
+<div class="row-between">
+  <h1>Bookings {% if department %}for {{ department }} resources{% endif %}</h1>
+  <form method="get" class="inline-form">
+    <label>Date<input type="date" name="date" value="{{ day.isoformat() }}" data-autosubmit></label>
+    <noscript><button class="small">Show</button></noscript>
+  </form>
+</div>
+{% if no_department %}
+<p class="card">Your account isn't linked to a department, so there are no department resources to show. Ask an admin to set your department.</p>
+{% else %}
+<p class="muted">{{ day.isoformat()|nice_date }}. Mark attendance once a booking has started: <em>Attended</em> keeps it from counting as a no-show; <em>No-show</em> records a missed booking.</p>
+<table class="data">
+  <thead><tr><th>Time</th><th>Space</th><th>Booked by</th><th>People</th><th>Status</th><th><span class="sr">Attendance</span></th></tr></thead>
+  <tbody>
+  {% for b in rows %}
+  <tr>
+    <td>{{ b.start_time }}–{{ b.end_time }}</td>
+    <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span></td>
+    <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+    <td>{{ b.attendees }}</td>
+    <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><span class="muted small-text">checked in {{ b.checked_in_at[11:16] }}</span>{% endif %}</td>
+    <td class="actions">
+      {% if b.status != 'Cancelled' and (b.booking_date ~ 'T' ~ b.start_time) <= now.isoformat()[:16] %}
+      <form method="post" action="{{ url_for('staff.attendance', booking_id=b.booking_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="attended" value="1">
+        <button class="small secondary" type="submit">Attended</button></form>
+      <form method="post" action="{{ url_for('staff.attendance', booking_id=b.booking_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="attended" value="0">
+        <button class="small danger" type="submit">No-show</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">No bookings on this day.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

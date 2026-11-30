@@ -1,0 +1,17 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Email outbox</h1>
+<p class="muted">Emails the system has queued. With <code>MAIL_BACKEND=console</code> (the default for the prototype) they're written to the server log instead of being sent; set <code>MAIL_BACKEND=smtp</code> and the <code>SMTP_*</code> settings to deliver them for real. Failed sends are retried up to 5 times.</p>
+<table class="data">
+  <thead><tr><th>Queued</th><th>To</th><th>Subject</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for m in rows %}
+  <tr><td>{{ m.created_at }}</td><td>{{ m.to_address }}</td>
+    <td><details><summary>{{ m.subject }}</summary><pre class="email-body">{{ m.body }}</pre></details></td>
+    <td>{% if m.sent_at %}<span class="badge status-completed">Sent</span>{% elif m.last_error %}<span class="badge status-no-show">Failed ×{{ m.attempts }}</span><br><span class="muted small-text">{{ m.last_error }}</span>{% else %}<span class="badge status-confirmed">Queued</span>{% endif %}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">No emails yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

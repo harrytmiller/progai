@@ -1,0 +1,101 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<p><a href="{{ url_for('admin.users') }}">← All users</a></p>
+<h1>{{ user.full_name }}
+  {% if user.is_guest %}<span class="badge status-cancelled">Guest</span>{% endif %}
+  {% if user.anonymised_at %}<span class="badge status-cancelled">Anonymised</span>{% endif %}</h1>
+<p class="muted">{{ user.role|capitalize }} · {{ user.university_id }} · {{ user.email }} · joined {{ user.created_at[:10] }}{% if user.last_login_at %} · last login {{ user.last_login_at[:16]|replace('T', ' ') }}{% endif %}{% if user.mfa_enabled %} · two-step sign-in on{% endif %}</p>
+
+<p class="sr">{{ counts.get('Confirmed', 0) }} confirmed, {{ counts.get('Completed', 0) }} completed, {{ counts.get('No-show', 0) }} no-show{{ 's' if counts.get('No-show', 0) != 1 }}, {{ counts.get('Cancelled', 0) }} cancelled.</p>
+<div class="stats" aria-hidden="true">
+  <div class="stat"><span class="stat-value">{{ counts.get('Confirmed', 0) }}</span><span class="stat-label">confirmed</span></div>
+  <div class="stat"><span class="stat-value">{{ counts.get('Completed', 0) }}</span><span class="stat-label">completed</span></div>
+  <div class="stat"><span class="stat-value">{{ counts.get('No-show', 0) }}</span><span class="stat-label">no-shows</span></div>
+  <div class="stat"><span class="stat-value">{{ counts.get('Cancelled', 0) }}</span><span class="stat-label">cancelled</span></div>
+</div>
+
+<div class="grid2">
+<section class="panel" aria-labelledby="restrict-h">
+  <h2 id="restrict-h">Booking access</h2>
+  <p><strong>{{ no_shows.count }} of {{ no_shows.max }}</strong> counted no-shows in the last {{ no_shows.window }} days.
+    {% if no_shows.exempt %}Exempt from the no-show limit.{% elif no_shows.restricted_until %}<strong>Booking paused until {{ no_shows.restricted_until.isoformat()|nice_date }}.</strong>{% endif %}</p>
+  <div class="actions">
+    <form method="post" action="{{ url_for('admin.reset_no_shows', user_id=user.user_id) }}" data-confirm="Forgive this person's past no-shows?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="secondary small" type="submit">Forgive past no-shows</button>
+    </form>
+    <form method="post" action="{{ url_for('admin.exempt_no_shows', user_id=user.user_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="exempt" value="{{ '' if user.no_show_exempt else '1' }}">
+      <button class="secondary small" type="submit">{{ 'Remove exemption' if user.no_show_exempt else 'Exempt from no-show limit' }}</button>
+    </form>
+  </div>
+  <p class="hint">Use the exemption for agreed reasons such as an accessibility need or ongoing illness.</p>
+
+  <h3>Suspension</h3>
+  {% if user.suspended_until and user.suspended_until >= today %}
+  <p>Suspended until <strong>{{ user.suspended_until|nice_date }}</strong>{% if user.suspension_reason %}: {{ user.suspension_reason }}{% endif %}.</p>
+  <form method="post" action="{{ url_for('admin.unsuspend_user', user_id=user.user_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="secondary small" type="submit">Lift suspension</button>
+  </form>
+  {% else %}
+  <form method="post" action="{{ url_for('admin.suspend_user', user_id=user.user_id) }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Suspend new bookings until<input type="date" name="until" min="{{ today }}" required></label>
+    <label>Reason (shown to the person)<input name="reason" maxlength="200"></label>
+    <button class="secondary small" type="submit">Suspend</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="det-h">
+  <h2 id="det-h">Details</h2>
+  <form method="post" action="{{ url_for('admin.user_details', user_id=user.user_id) }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Full name<input name="full_name" value="{{ user.full_name }}" required maxlength="100"></label>
+    <label>Email<input type="email" name="email" value="{{ user.email }}" required></label>
+    <label>University ID<input name="university_id" value="{{ user.university_id }}" required pattern="\d{7}"></label>
+    <label>Department<select name="department_id"><option value="">Not stated</option>
+      {% for d in departments %}<option value="{{ d.department_id }}" {% if user.department_id == d.department_id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
+    <label>Course<input name="course" value="{{ user.course or '' }}" maxlength="120"></label>
+    <button type="submit" class="small">Save details</button>
+  </form>
+</section>
+</div>
+
+<section aria-labelledby="bh-h">
+  <h2 id="bh-h">Booking history</h2>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Reason</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for b in bookings %}
+    <tr><td><a href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">#{{ b.booking_id }}</a></td>
+      <td>{{ b.booking_date|nice_date }}</td><td>{{ b.start_time }}–{{ b.end_time }}</td>
+      <td>{{ b.resource_name }}</td><td>{{ b.reason }}</td>
+      <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td></tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">No bookings.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% if waitlist %}
+<section aria-labelledby="wl-h">
+  <h2 id="wl-h">Waiting list</h2>
+  <ul>{% for w in waitlist %}<li>{{ w.booking_date|nice_date }} {{ w.start_time }}–{{ w.end_time }}, {{ w.resource_name }}: {{ w.status }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if user.user_id != current_user.user_id and not user.anonymised_at %}
+<details class="danger-zone">
+  <summary>Delete or anonymise</summary>
+  <p>Someone with booking history is <strong>anonymised</strong>: their name, email, ID and course are erased, upcoming bookings are cancelled, and past bookings stay as anonymous records so reports don't change. Someone with no bookings is deleted completely.</p>
+  <form method="post" action="{{ url_for('admin.delete_user', user_id=user.user_id) }}" data-confirm="Erase {{ user.full_name }}'s personal data? This can't be undone.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="danger small" type="submit">Delete / anonymise</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

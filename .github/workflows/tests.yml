@@ -1,0 +1,25 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: pip install -r requirements.txt ruff
+      - name: Lint (errors, unused code, likely bugs)
+        run: ruff check --select E,F,W,B --line-length 100 --ignore E501 --exclude review .
+      - name: Tests with coverage
+        run: python -m pytest --cov-fail-under=85
+      - name: Seed script still works
+        run: python seed.py --reset

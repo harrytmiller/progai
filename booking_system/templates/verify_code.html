@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Check your email · Campus Resource Booking{% endblock %}
+{% block main_class %}page tiny{% endblock %}
+{% block content %}
+<h1>Check your email</h1>
+<p>We've sent an email to <strong>{{ email }}</strong>. If a code is needed to {{ purpose }}, it's in
+  that email. Enter it below. (If you already have an account, the email explains what to do instead.)</p>
+<form method="post" action="{{ action }}" class="stack card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>6-digit code<input name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required autocomplete="one-time-code" autofocus></label>
+  <button type="submit">Confirm</button>
+</form>
+<form method="post" action="{{ action }}" class="inline-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="resend" value="1">
+  <button type="submit" class="linklike">Request a new code</button>
+</form>
+<p class="muted small-text">Codes expire after 15 minutes. After 5 wrong tries you'll need a new code.</p>
+{% endblock %}

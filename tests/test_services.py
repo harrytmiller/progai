@@ -6,6 +6,7 @@ import pytest
 
 from booking_system.db import Status
 from booking_system.services import BookingError
+from booking_system.validation import ValidationError
 
 from .conftest import SUNDAY, THURSDAY, TODAY
 
@@ -73,8 +74,10 @@ def test_inactive_resource(service, data, make_request, conn):
     assert problems(service, data["alice"], make_request(data["room"]))
 
 
-def test_end_must_follow_start(service, data, make_request):
-    assert problems(service, data["alice"], make_request(data["room"], start="11:00", end="10:00"))
+def test_end_must_follow_start(make_request, data):
+    """Checked when the request is built, before any rule runs."""
+    with pytest.raises(ValidationError, match="after start"):
+        make_request(data["room"], start="11:00", end="10:00")
 
 
 # ---- student policy rules

@@ -1,9 +1,11 @@
 {% extends "admin/base_admin.html" %}
 {% block admin %}
 <h1>Users</h1>
-<p class="muted">Admins can manage all bookings and settings. Staff and students can book spaces; student bookings follow the limits in Settings. <em>Guest</em> records were created by booking without an account; they can't log in until the person registers with the same email and University ID.</p>
+<p class="muted">Admins manage everything. Staff can see and mark attendance for their own department's resources and create recurring bookings. Students book within the limits in Settings. <em>Guest</em> records come from booking without an account. Open a person to see their full record.</p>
 <form method="get" class="inline-form">
   <label>Search<input name="q" value="{{ q }}" placeholder="Name, email or University ID"></label>
+  <label>Role<select name="role"><option value="">All</option>
+    {% for r in ['student', 'staff', 'admin'] %}<option {% if role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
   <button class="small" type="submit">Search</button>
 </form>
 <table class="data">
@@ -11,26 +13,31 @@
   <tbody>
   {% for u in rows %}
   <tr>
-    <td>{{ u.full_name }}{% if u.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}</td><td>{{ u.university_id }}</td><td>{{ u.email }}</td>
+    <td><a href="{{ url_for('admin.user_record', user_id=u.user_id) }}">{{ u.full_name }}</a>
+      {% if u.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}
+      {% if u.suspended_until %} <span class="badge status-no-show">Suspended</span>{% endif %}</td>
+    <td>{{ u.university_id }}</td><td>{{ u.email }}</td>
     <td>{{ u.department or '—' }}<br><span class="muted">{{ u.course or '' }}</span></td>
     <td>
       <form method="post" action="{{ url_for('admin.set_role', user_id=u.user_id, q=q) }}" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <select name="role" aria-label="Role for {{ u.full_name }}" onchange="this.form.submit()">
-          {% for role in ['student', 'staff', 'admin'] %}<option {% if u.role == role %}selected{% endif %}>{{ role }}</option>{% endfor %}
+        <select name="role" aria-label="Role for {{ u.full_name }}" data-autosubmit>
+          {% for r in ['student', 'staff', 'admin'] %}<option {% if u.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
         </select>
         <noscript><button class="small">Set</button></noscript>
       </form>
     </td>
     <td>
       {% if u.user_id != current_user.user_id %}
-      <form method="post" action="{{ url_for('admin.delete_user', user_id=u.user_id) }}" onsubmit="return confirm('Delete {{ u.full_name }} and all their bookings?')">
+      <form method="post" action="{{ url_for('admin.delete_user', user_id=u.user_id) }}" data-confirm="Delete {{ u.full_name }}? People with bookings are anonymised; their history stays.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="danger small" type="submit">Delete</button>
       </form>
       {% endif %}
     </td>
   </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Nobody matches.</td></tr>
   {% endfor %}
   </tbody>
 </table>

@@ -25,10 +25,17 @@ def test_university_id_must_be_seven_digits():
 
 
 def test_password_rules():
-    assert validate_password("abcdefg1")
-    for bad in ["short1", "allletters", "12345678"]:
+    assert validate_password("Campus-Booking-2026")
+    for bad in ["short1", "allletters", "1234567890", "password1234", "abcdefg1"]:
         with pytest.raises(ValidationError):
             validate_password(bad)
+
+
+def test_password_cannot_contain_your_name_or_email():
+    with pytest.raises(ValidationError, match="name or email"):
+        validate_password("aliceinwonder99", email="alice@uni.ac.uk")
+    with pytest.raises(ValidationError, match="name or email"):
+        validate_password("Hughes-2026-room", full_name="Mark Hughes")
 
 
 def test_time_parsing_and_conversion():

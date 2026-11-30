@@ -8,6 +8,7 @@
 
 <form method="post" class="card form-grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if not booking %}<input type="hidden" name="form_token" value="{{ form_token() }}">{% endif %}
   {% if not booking %}
   <label>University ID of person booking
     <input name="university_id" value="{{ form.get('university_id', '') }}" required pattern="\d{7}" inputmode="numeric"></label>
@@ -33,7 +34,7 @@
       {% for s in statuses %}<option value="{{ s.status_id }}" {% if form.get('status_id')|string == s.status_id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
     </select></label>
   {% endif %}
-  <p class="hint full">Admin bookings skip the student limits (advance window, length, number of bookings) but still can't clash or fall outside opening hours.</p>
+  <p class="hint full">Admin bookings skip the fair-use limits (advance window, length, number of bookings, no-show pause) but still can't clash or fall outside opening hours. Completed and No-show can only be set once a booking has started. The person is notified of changes.</p>
   <div class="full actions">
     <button type="submit">{% if booking %}Save changes{% else %}Create booking{% endif %}</button>
     <a href="{{ url_for('admin.bookings') }}">Back</a>
@@ -41,10 +42,32 @@
 </form>
 
 {% if booking %}
+<section aria-labelledby="hist-h">
+  <h2 id="hist-h">History</h2>
+  {% if events %}
+  <table class="data">
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+    <tr><td>{{ e.created_at }}</td><td>{{ e.actor_name or 'System' }}{% if e.actor_role %} <span class="muted">({{ e.actor_role }})</span>{% endif %}</td>
+      <td>{{ e.action|replace('_', ' ') }}</td><td>{{ e.details }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No recorded changes (this booking was created before the activity log existed).</p>{% endif %}
+  {% if booking.series_id %}
+  <form method="post" action="{{ url_for('admin.cancel_series', series_id=booking.series_id) }}" class="inline-form" data-confirm="Cancel every remaining booking in this series?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Cancel the series from<input type="date" name="from_date" value="{{ booking.booking_date }}"></label>
+    <button class="secondary small" type="submit">Cancel rest of series</button>
+  </form>
+  {% endif %}
+</section>
+
 <details class="danger-zone">
   <summary>Delete permanently</summary>
-  <p>Deleting removes the record from reports too. Use <em>Cancelled</em> status to keep it in the history.</p>
-  <form method="post" action="{{ url_for('admin.delete_booking', booking_id=booking.booking_id) }}" onsubmit="return confirm('Permanently delete booking #{{ booking.booking_id }}?')">
+  <p>Deleting removes the booking from reports too (the activity log keeps a note that it was deleted). Use <em>Cancelled</em> to keep it in the history.</p>
+  <form method="post" action="{{ url_for('admin.delete_booking', booking_id=booking.booking_id) }}" data-confirm="Permanently delete booking #{{ booking.booking_id }}?">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="danger small" type="submit">Delete booking</button>
   </form>
