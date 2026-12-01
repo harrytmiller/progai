@@ -3,12 +3,23 @@
 {% block main_class %}page tiny{% endblock %}
 {% block content %}
 <h1>Check your email</h1>
-<p>We've sent an email to <strong>{{ email }}</strong>. If a code is needed to {{ purpose }}, it's in
-  that email. Enter it below. (If you already have an account, the email explains what to do instead.)</p>
+{% if email_delayed() %}
+<p class="flash flash-info"><span><strong>Email is slower than usual right now.</strong> Your code may take a few minutes to arrive. It stays valid for 15 minutes from when it reaches you, so there's no need to request another straight away.</span></p>
+{% endif %}
+<p>If the details you gave match a university record, we've emailed <strong>{{ email }}</strong>.
+  If a code is needed to {{ purpose }}, it's in that email; enter it below. (If you already have an
+  account, the email explains what to do instead.)</p>
+<p class="muted small-text">No email after a few minutes? Check that you chose student or staff
+  correctly and that your number and email are exactly as on your university record, then start again.</p>
 <form method="post" action="{{ action }}" class="stack card">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>6-digit code<input name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required autocomplete="one-time-code" autofocus></label>
-  <button type="submit">Confirm</button>
+  {% if extra_request %}
+  <p>{% if extra_request == 'device' %}Staff can have a limited number of devices at a time, and that would be one more. You can send it as a request for another device instead, as anyone with an account can: the device is held for you{% else %}That booking would take you over your study-room allowance. You can send it as a request for an extra appointment instead, as anyone with an account can: the room is held for you{% endif %} while the Learning Resources team decides, and you're emailed the answer. The same code works.</p>
+  <label><span>{% if extra_request == 'device' %}Why do you need another device then?{% else %}Why do you need the extra time?{% endif %} <span class="hint">10–1000 characters</span></span>
+    <textarea name="request_note" required minlength="10" maxlength="1000" rows="3"></textarea></label>
+  {% endif %}
+  <label>6-digit code<input name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required autocomplete="one-time-code" {% if not extra_request %}autofocus{% endif %}></label>
+  <button type="submit">{{ 'Send the request' if extra_request else 'Confirm' }}</button>
 </form>
 <form method="post" action="{{ action }}" class="inline-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -16,4 +27,7 @@
   <button type="submit" class="linklike">Request a new code</button>
 </form>
 <p class="muted small-text">Codes expire after 15 minutes. After 5 wrong tries you'll need a new code.</p>
+{% if mail_to_console %}
+<p class="flash flash-info"><span><strong>Running locally without email?</strong> No mail server is set up (MAIL_BACKEND is not smtp), so emails - this code included - are printed in the window where the server is running, and listed on the admin Outbox page.</span></p>
+{% endif %}
 {% endblock %}

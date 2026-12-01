@@ -4,7 +4,7 @@
 <h1>{{ user.full_name }}
   {% if user.is_guest %}<span class="badge status-cancelled">Guest</span>{% endif %}
   {% if user.anonymised_at %}<span class="badge status-cancelled">Anonymised</span>{% endif %}</h1>
-<p class="muted">{{ user.role|capitalize }} · {{ user.university_id }} · {{ user.email }} · joined {{ user.created_at[:10] }}{% if user.last_login_at %} · last login {{ user.last_login_at[:16]|replace('T', ' ') }}{% endif %}{% if user.mfa_enabled %} · two-step sign-in on{% endif %}</p>
+<p class="muted">{{ user.role|capitalize }}{% if is_admin(user) %} · admin (listed in ADMIN_EMAILS){% endif %} · {{ user.university_id }} · {{ user.email }} · joined {{ user.created_at[:10] }}{% if user.last_login_at %} · last login {{ user.last_login_at[:16]|replace('T', ' ') }}{% endif %}{% if user.mfa_enabled %} · two-step sign-in on{% endif %}</p>
 
 <p class="sr">{{ counts.get('Confirmed', 0) }} confirmed, {{ counts.get('Completed', 0) }} completed, {{ counts.get('No-show', 0) }} no-show{{ 's' if counts.get('No-show', 0) != 1 }}, {{ counts.get('Cancelled', 0) }} cancelled.</p>
 <div class="stats" aria-hidden="true">
@@ -17,8 +17,8 @@
 <div class="grid2">
 <section class="panel" aria-labelledby="restrict-h">
   <h2 id="restrict-h">Booking access</h2>
-  <p><strong>{{ no_shows.count }} of {{ no_shows.max }}</strong> counted no-shows in the last {{ no_shows.window }} days.
-    {% if no_shows.exempt %}Exempt from the no-show limit.{% elif no_shows.restricted_until %}<strong>Booking paused until {{ no_shows.restricted_until.isoformat()|nice_date }}.</strong>{% endif %}</p>
+  <p><strong>{{ no_shows.count }}</strong> counted no-shows{% if no_shows.count %} on {{ no_shows.days }} day(s){% endif %}.
+    {% if no_shows.exempt %}Exempt from the no-show limit.{% elif no_shows.restricted %}<strong>Booking restricted ({{ 'automatically, no-show rule' if no_shows.restricted_by == 'no_show_rule' else 'by an admin' }}{% if no_shows.until %}, until {{ no_shows.until|nice_date }}{% endif %}).</strong>{% endif %}</p>
   <div class="actions">
     <form method="post" action="{{ url_for('admin.reset_no_shows', user_id=user.user_id) }}" data-confirm="Forgive this person's past no-shows?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -51,18 +51,54 @@
 
 <section class="panel" aria-labelledby="det-h">
   <h2 id="det-h">Details</h2>
+  {% if user.identity_verified_at %}
+  <dl class="rules">
+    <div><dt>{{ 'Student number' if user.role == 'student' else 'Staff ID' }}</dt><dd class="mono">{{ user.university_id }}</dd></div>
+    <div><dt>Name</dt><dd>{{ user.full_name }}</dd></div>
+    <div><dt>Email</dt><dd>{{ user.email }}</dd></div>
+    {% if user.course %}<div><dt>Course</dt><dd>{{ user.course }}</dd></div>{% endif %}
+    {% if user.department %}<div><dt>Department</dt><dd>{{ user.department }}</dd></div>{% endif %}
+  </dl>
+  <p class="hint">Verified against the university record on {{ user.identity_verified_at[:10] }}; corrections are made in the record, not here.</p>
+  {% if record %}
+  <h3>University record</h3>
+  <p><strong>{{ record.no_show_count }}</strong> no-show{{ 's' if record.no_show_count != 1 }} on record{% if record.is_restricted %} · <strong>booking restricted</strong>{% endif %}.</p>
+  <form method="post" action="{{ url_for('admin.set_restriction', user_id=user.user_id) }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="restricted" value="{{ '' if record.is_restricted else '1' }}">
+    <label>Reason (kept in the audit log)<input name="reason" maxlength="200" {% if not record.is_restricted %}required{% endif %}></label>
+    <button class="secondary small" type="submit">{{ 'Lift restriction' if record.is_restricted else 'Restrict booking' }}</button>
+  </form>
+  <p class="hint">A restriction applies to this person whether they book with their account or as a guest.</p>
+  {% endif %}
+  {% else %}
+  {% if not user.is_guest %}<p class="hint">Created before identities were checked against the university record (not linked yet).</p>{% endif %}
   <form method="post" action="{{ url_for('admin.user_details', user_id=user.user_id) }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Full name<input name="full_name" value="{{ user.full_name }}" required maxlength="100"></label>
     <label>Email<input type="email" name="email" value="{{ user.email }}" required></label>
-    <label>University ID<input name="university_id" value="{{ user.university_id }}" required pattern="\d{7}"></label>
+    <label>University ID<input name="university_id" value="{{ user.university_id }}" required maxlength="20"></label>
     <label>Department<select name="department_id"><option value="">Not stated</option>
       {% for d in departments %}<option value="{{ d.department_id }}" {% if user.department_id == d.department_id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
     <label>Course<input name="course" value="{{ user.course or '' }}" maxlength="120"></label>
     <button type="submit" class="small">Save details</button>
   </form>
+  {% endif %}
 </section>
 </div>
+
+{% if not user.is_guest and not user.anonymised_at %}
+<details class="panel">
+  <summary>Move to another university record</summary>
+  <p class="muted small-text">For someone whose record changed, for example a student who became a member of staff. Bookings stay with the account; it then signs in with the new record's email, and no-shows count on the new record.</p>
+  <form method="post" action="{{ url_for('admin.move_identity', user_id=user.user_id) }}" class="inline-form" data-confirm="Move this account to the record you entered?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Record<select name="role"><option value="staff">Staff</option><option value="student">Student</option></select></label>
+    <label>Staff ID or student number<input name="institutional_id" required maxlength="20" autocapitalize="characters"></label>
+    <button class="secondary small" type="submit">Move account</button>
+  </form>
+</details>
+{% endif %}
 
 <section aria-labelledby="bh-h">
   <h2 id="bh-h">Booking history</h2>

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Privacy policy · Campus Resource Booking{% endblock %}
+{% block content %}
+<article class="legal">
+<h1>Privacy policy</h1>
+<p class="lead">This page explains what personal data the booking portal holds about you, why, who can see it, how long it is kept and the rights you have under the UK GDPR and the Data Protection Act 2018.</p>
+
+<h2 id="who">Who we are and what the portal is for</h2>
+<p>Campus Resource Booking is the university's internal portal for booking labs and classrooms, study rooms and loanable devices, run for the Learning Resources team. Booking is restricted to authorised institutional identities: students and staff on the university's record, with an account or as verified guests.</p>
+<p>Data controller: {% if controller %}{{ controller }}{% else %}the university that runs this portal <em>[to confirm: legal name and address]</em>{% endif %}.<br>
+Data protection officer: {% if dpo %}{{ dpo }}{% else %}<em>[to confirm: the university's data protection officer contact]</em>{% endif %}.</p>
+
+<h2 id="data">What we hold about you</h2>
+<table class="data">
+  <thead><tr><th>Data</th><th>Where it comes from</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Identity</strong>: student number or staff ID, name, university email, course or department, role.</td><td>The university's record. We check that the ID and email you give match it before you can register or book as a guest, and email a one-time code to that address.</td></tr>
+    <tr><td><strong>Account</strong>: your password stored only as a one-way Argon2 hash, a two-step sign-in secret if you use one, when you last logged in.</td><td>You.</td></tr>
+    <tr><td><strong>Bookings</strong>: resource, date and times, the reason you picked from a list, group size, status, check-in time, who made or changed it. Whether it was made as a guest. Why you need an extra study-room appointment, if you ask for one.</td><td>You, and staff acting for you.</td></tr>
+    <tr><td><strong>Device loans</strong>: collection time, due and actual return times, days late, holds and releases with their reasons. Extension requests: the new return time or what will end an open-ended loan, why you need it, and the decision.</td><td>The Learning Resources desk.</td></tr>
+    <tr><td><strong>Event places</strong>: your name, student number and email (visible to the event's host), and whether you attended.</td><td>You and the host.</td></tr>
+    <tr><td><strong>No-show records</strong>: each booking you missed, event place you didn't attend or device you didn't collect; corrections and forgiveness; whether booking is restricted and who restricted it.</td><td>The system and staff.</td></tr>
+    <tr><td><strong>Appeals</strong>: what you write, the decision, the reviewer and their note.</td><td>You and administrators.</td></tr>
+    <tr><td><strong>Notifications</strong>: messages in your account, and emails we send (address, subject, text, delivery status).</td><td>The system.</td></tr>
+    <tr><td><strong>Security and audit records</strong>: who did what and when (person, role, action, request reference); login attempts with the email and IP address used; verification codes.</td><td>The system.</td></tr>
+  </tbody>
+</table>
+<p>One cookie keeps you logged in and protects forms against forgery. There are no advertising or analytics cookies.</p>
+<p>Choosing the booking reason "Accessibility requirement" may indicate a health condition or disability. We store only that this reason was chosen, never any detail. Because this can be special category data, processing it needs a condition under Article 9 UK GDPR as well as a lawful basis <em>[to confirm: for example the substantial public interest conditions in Schedule 1 of the Data Protection Act 2018]</em>.</p>
+
+<h2 id="why">Why we use it, and the lawful basis</h2>
+<p>We have not assumed that consent, a contract or legitimate interests covers everything. For a university that is a public authority, the proposed lawful basis for running the booking service is <strong>public task</strong> (Article 6(1)(e) UK GDPR): providing education and the facilities that support it. If the institution is not a public authority, legitimate interests (Article 6(1)(f)) would apply instead, after a recorded balancing assessment. <em>[To confirm for each activity below.]</em></p>
+<table class="data">
+  <thead><tr><th>What we do</th><th>Proposed lawful basis</th></tr></thead>
+  <tbody>
+    <tr><td>Verify your identity against the university record; take and manage bookings, event places and device loans; send confirmations, reminders and calendar files.</td><td>Public task.</td></tr>
+    <tr><td>Record no-shows, apply the no-show rule (a warning, then a temporary suspension) and handle appeals, so shared resources are allocated fairly.</td><td>Public task. The restriction is automatic, so every restriction can be reviewed by a person through an appeal.</td></tr>
+    <tr><td>Keep security and audit records, limit repeated failed logins.</td><td>Public task or legitimate interests (keeping the service and your account secure), and the duty to keep personal data secure (Article 32 UK GDPR).</td></tr>
+    <tr><td>Produce reports on how resources are used.</td><td>Public task. Reports show counts only, never names.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="access">Who can see it</h2>
+<ul>
+  <li>You see your own bookings, loans, event places, no-shows and appeals.</li>
+  <li>Staff see bookings of their department's resources and who signed up to their events.</li>
+  <li>Administrators in the Learning Resources team see bookings, records and appeals to run the service. Only they can open the audit log.</li>
+  <li>Access is by role, checked on the server for every request. Administrators are members of staff the service's operators name; they book as staff, and never decide anything about their own bookings, appeals or account (another administrator does).</li>
+</ul>
+
+<h2 id="sharing">Sharing, processors and transfers</h2>
+<p>We do not sell your data or share it outside the university, except with service providers acting on the university's instructions: the hosting provider and the email delivery (SMTP) provider <em>[to confirm and list, with their contracts]</em>.</p>
+<p>If you choose "Add to Google Calendar", your browser sends that booking's details to Google, under Google's terms. Downloading the calendar file sends nothing to anyone.</p>
+<p>The portal itself does not send personal data outside the UK. Whether a hosting or email provider does depends on the provider chosen <em>[to confirm, with the safeguards used for any international transfer]</em>.</p>
+
+<h2 id="retention">How long we keep it (retention)</h2>
+<ul>
+  <li>If you don't log in or book for {{ retention_days }} days, your account is anonymised automatically: name, email and IDs are removed, and the anonymous booking history is kept for statistics.</li>
+  <li>You can delete your account at any time. Future bookings are cancelled, your details are removed (or the account is deleted completely if it has no bookings), along with emails sent to you and your no-show records.</li>
+  <li>Sent emails and read notifications: deleted after 90 days. Login attempts: after 30 days. Verification codes: when they expire.</li>
+  <li>Audit records are kept without automatic deletion and don't contain names in their details <em>[to confirm: a retention period]</em>. No data is deleted automatically beyond the rules above.</li>
+  <li>We ask only for what the service needs (data minimisation): reasons are chosen from a list rather than typed, and reports are counts.</li>
+</ul>
+
+<h2 id="rights">Your rights</h2>
+<ul>
+  <li><strong>Right of access</strong>: ask for a copy of what we hold about you.</li>
+  <li><strong>Right to rectification</strong>: ask us to correct it. Your name, ID, email and course come from the university record, so they are corrected there.</li>
+  <li><strong>Right to erasure</strong>, where it applies: you can delete your account yourself. Some records may be kept where they are still needed for the university's task or a legal obligation.</li>
+  <li><strong>Right to restriction of processing</strong>: ask us to limit use while a concern is checked.</li>
+  <li><strong>Right to object</strong> to processing based on public task or legitimate interests.</li>
+  <li><strong>Right to data portability</strong>, where it applies: it covers data processed by consent or contract, so it may not apply to this service. Ask, and we will explain.</li>
+  <li><strong>Rights about automated decisions</strong>: a no-show restriction is applied automatically; you can appeal and a person reviews it.</li>
+</ul>
+<p>To use a right, contact {% if dpo %}{{ dpo }}{% else %}the university's data protection officer <em>[to confirm]</em>{% endif %}{% if support_contact %} or the Learning Resources team ({{ support_contact }}){% endif %}. We will reply within one month.</p>
+
+<h2 id="complaints">Complaints</h2>
+<p>Please contact the university's data protection officer first. You also have the right to complain to the Information Commissioner's Office (ICO), the UK data protection regulator, at <a href="https://ico.org.uk/make-a-complaint/">ico.org.uk</a>.</p>
+
+<h2 id="ico">ICO data protection fee</h2>
+<p><strong>The ICO data protection fee has not been paid for this portal.</strong> The portal is not publicly accessible: it is an internal tool for the university's resource management, and only people on the university's records (students and staff, with an account or as verified guests) can book. Being internal does not by itself exempt an organisation from the fee, so the data controller remains responsible for checking its fee position against the ICO's current guidance. Whatever that position, the UK GDPR and the Data Protection Act 2018 apply in full, and everything on this page applies to you.</p>
+
+<h2 id="approval">Confirmed by the data protection officer before launch</h2>
+<ul>
+  <li>The data controller's legal name, address and the data protection officer's contact (settings <code>DATA_CONTROLLER</code>, <code>DPO_CONTACT</code>).</li>
+  <li>The lawful basis for each activity, and the Article 9 condition for "Accessibility requirement".</li>
+  <li>Retention periods, including the audit log, and whether {{ retention_days }} days of inactivity is right.</li>
+  <li>The list of processors, their contracts, and any international transfers.</li>
+  <li>The ICO fee assessment, and whether a data protection impact assessment is needed.</li>
+</ul>
+</article>
+{% endblock %}

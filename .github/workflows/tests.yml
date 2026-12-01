@@ -18,7 +18,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt ruff
       - name: Lint (errors, unused code, likely bugs)
-        run: ruff check --select E,F,W,B --line-length 100 --ignore E501 --exclude review .
+        run: ruff check --select E,F,W,B --line-length 100 --ignore E501 .
       - name: Tests with coverage
         run: python -m pytest --cov-fail-under=85
       - name: Seed script still works

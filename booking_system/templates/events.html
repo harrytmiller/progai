@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Events · Campus Resource Booking{% endblock %}
+{% block content %}
+<h1>Events</h1>
+<p class="muted">Sessions run by staff in labs and classrooms. Students with an account linked to their university record can take a place; places are first come, first served.</p>
+{% if rows %}
+<table class="data">
+  <thead><tr><th>Date</th><th>Time</th><th>Where</th><th>Run by</th><th>Places left</th><th><span class="sr">Actions</span></th></tr></thead>
+  <tbody>
+  {% for row in rows %}{% set e = row.event %}
+  <tr>
+    <td>{{ e.booking_date|nice_date }}</td>
+    <td>{{ e.start_time }}–{{ e.end_time }}</td>
+    <td><strong>{{ e.event_title or 'Staff event' }}</strong>{% if e.event_description %}<br><span class="muted">{{ e.event_description }}</span>{% endif %}<br>{{ e.resource_name }} · <span class="muted">{{ e.location }}</span></td>
+    <td>{{ e.full_name }}<br><span class="muted">{{ e.reason }}</span></td>
+    <td>{{ row.places_left }} of {{ e.event_capacity }}</td>
+    <td class="actions">
+      {% if not current_user %}
+      <a class="small" href="{{ url_for('auth.login', next=request.path) }}">Log in to sign up</a>
+      {% elif row.my_status == 'confirmed' %}
+      <span class="badge status-confirmed">You're going</span>
+      <span class="small-text"><a href="{{ url_for('public.event_calendar', booking_id=e.booking_id) }}">Download calendar file</a> · <a href="{{ google_calendar_url(e) }}" target="_blank" rel="noopener">Add to Google Calendar</a></span>
+      <form method="post" action="{{ url_for('public.event_leave', booking_id=e.booking_id) }}" data-confirm="Give up your place?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="secondary small" type="submit">Give up place</button></form>
+      {% elif current_user.role == 'student' and row.places_left > 0 %}
+      <form method="post" action="{{ url_for('public.event_signup', booking_id=e.booking_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="small" type="submit">Take a place</button></form>
+      {% elif row.places_left <= 0 %}<span class="muted">Full</span>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No upcoming events.</p>
+{% endif %}
+{% endblock %}

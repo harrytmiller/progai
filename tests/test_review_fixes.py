@@ -8,21 +8,33 @@ from datetime import date
 import pytest
 
 from booking_system.db import SCHEMA_VERSION, Status, connect, init_db
-from booking_system.repositories import (AvailabilityRepository, BookingRepository,
-                                         UserRepository, VerificationCodeRepository)
+from booking_system.repositories import (
+    AvailabilityRepository,
+    BookingRepository,
+    UserRepository,
+    VerificationCodeRepository,
+    WaitlistRepository,
+)
 from booking_system.services import BookingError
 from booking_system.services.accounts import AccountService
 from booking_system.services.analytics import AnalyticsService
 from booking_system.services.housekeeping import Housekeeping
 from booking_system.validation import ValidationError
 
-from .conftest import NOW, PASSWORD, STRONG, THURSDAY, TODAY, code_from_email, latest_email
+from .conftest import (
+    NOW,
+    PASSWORD,
+    STRONG,
+    THURSDAY,
+    TODAY,
+    code_from_email,
+    latest_email,
+)
 
-NEW = {"full_name": "New Person", "university_id": "3456789", "email": "new@uni.ac.uk",
-       "department_id": "1", "course": "MSc AI", "password": STRONG,
-       "confirm_password": STRONG, "privacy": "1"}
-GUEST = {"full_name": "Gina Guest", "university_id": "7654321", "email": "gina@uni.ac.uk",
-         "department_id": "1", "course": "MSc AI", "privacy": "1"}
+NEW = {"role": "student", "institutional_id": "3456789", "email": "new@uni.ac.uk",
+       "password": STRONG, "confirm_password": STRONG, "privacy": "1"}
+GUEST = {"guest_role": "student", "guest_id": "7654321", "email": "gina@uni.ac.uk",
+         "privacy": "1"}
 
 
 def guest_post(client, resource_id, start="10:00", **extra):
@@ -38,7 +50,7 @@ def test_migration_keeps_rows_in_every_table(db_path, conn, data, service, make_
     conn.execute("INSERT INTO login_attempts (email, success, created_at) VALUES ('x', 0, 'y')")
     conn.execute("PRAGMA user_version = 1")
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-              for t in ("booking_events", "notifications", "emails", "login_attempts")}
+              for t in ("audit_logs", "notifications", "notification_logs", "login_attempts")}
     conn.close()
     c = connect(db_path)
     init_db(c)
@@ -69,8 +81,10 @@ def test_started_or_finished_bookings_cannot_be_moved(service, conn, data, make_
 def test_erasure_does_not_rebook_the_person_from_their_own_waitlist(conn, data, service,
                                                                     make_request, clock):
     mine = service.create(data["alice"], make_request(data["room"], start="10:00", end="11:00"))
-    # her own booking makes 10:30-11:30 look "taken", so she can wait for it
-    service.join_waitlist(data["alice"], make_request(data["room"], start="10:30", end="11:30"))
+    # a waiting-list entry for 10:30-11:30, which her own booking makes "taken" (joining
+    # now refuses a time the person already has a booking at, so it is added directly)
+    WaitlistRepository(conn).add(data["alice"], data["room"], "2026-11-19", "10:30", "11:30",
+                                 "Individual study", 1)
     AccountService(conn, clock).anonymise(data["alice"])
     rows, _ = BookingRepository(conn).search(user_id=data["alice"], status_id=Status.CONFIRMED)
     assert rows == [] and BookingRepository(conn).get(mine)["status_id"] == Status.CANCELLED
@@ -79,7 +93,7 @@ def test_erasure_does_not_rebook_the_person_from_their_own_waitlist(conn, data, 
 def test_finished_cancelled_booking_cannot_be_reinstated(service, conn, data):
     bid = booking_at(conn, data, "10:00", "11:00", day=date(2026, 11, 16),
                      status=Status.CANCELLED)
-    with pytest.raises(BookingError, match="finished"):
+    with pytest.raises(BookingError, match="can't become"):     # cancellations are final
         service.set_status(bid, Status.CONFIRMED)
 
 
@@ -128,7 +142,7 @@ def test_a_code_is_only_used_up_when_the_action_succeeds(conn, data, clock):
 def test_codes_are_rate_limited_per_email(client, conn, data):
     for _ in range(5):
         client.post("/register", data=NEW)
-    sent = conn.execute("SELECT COUNT(*) FROM emails WHERE to_address = 'new@uni.ac.uk'"
+    sent = conn.execute("SELECT COUNT(*) FROM notification_logs WHERE recipient_email = 'new@uni.ac.uk'"
                         ).fetchone()[0]
     assert sent == 3
 
@@ -136,7 +150,7 @@ def test_codes_are_rate_limited_per_email(client, conn, data):
 def test_resend_limit_looks_the_same_for_registered_emails(client, conn, data):
     for _ in range(5):
         client.post("/register", data={**NEW, "email": "alice@uni.ac.uk"})
-    sent = conn.execute("SELECT COUNT(*) FROM emails WHERE to_address = 'alice@uni.ac.uk'"
+    sent = conn.execute("SELECT COUNT(*) FROM notification_logs WHERE recipient_email = 'alice@uni.ac.uk'"
                         ).fetchone()[0]
     assert sent == 3
 
@@ -177,29 +191,32 @@ def test_guest_booking_that_breaks_a_rule_is_refused_before_any_code(client, con
     assert latest_email(conn, "gina@uni.ac.uk") is None
 
 
-def test_a_verified_owner_wins_a_university_id_squatted_by_a_guest(app, conn, data):
+def test_nobody_can_squat_someone_elses_university_id(app, conn, data):
+    """Before Phase 1 a guest could take someone's ID with their own email and the
+    real owner had to win it back. Now the ID and email must be one directory
+    record, so the squatter gets no code, no record and no booking."""
     squatter = app.test_client()
     guest_post(squatter, data["room"], email="squatter@uni.ac.uk")     # victim's ID, own email
-    squatter.post("/book/verify", data={"code": code_from_email(conn, "squatter@uni.ac.uk")})
-    victim = app.test_client()
-    victim.post("/register", data={**NEW, "university_id": GUEST["university_id"]})
-    victim.post("/register/verify", data={"code": code_from_email(conn, "new@uni.ac.uk")})
-    owner = UserRepository(conn).get_by_email("new@uni.ac.uk")
-    assert owner is not None and owner["university_id"] == GUEST["university_id"]
-    assert UserRepository(conn).get_by_email("squatter@uni.ac.uk")["university_id"] != \
-        GUEST["university_id"]
+    assert code_from_email(conn, "squatter@uni.ac.uk") is None
+    assert UserRepository(conn).get_by_email("squatter@uni.ac.uk") is None
+    owner = app.test_client()
+    owner.post("/register", data={**NEW, "institutional_id": GUEST["guest_id"],
+                                  "email": GUEST["email"]})
+    owner.post("/register/verify", data={"code": code_from_email(conn, GUEST["email"])})
+    assert UserRepository(conn).get_by_identity("student", GUEST["guest_id"])["email"] == \
+        GUEST["email"]
 
 
 def test_lockout_holds_under_parallel_requests(app, data, monkeypatch):
-    import booking_system.web.auth as auth
+    from booking_system.web import auth
 
-    real = auth.check_password_hash
+    real = auth.verify_password
 
     def slow_check(*a, **kw):
         time.sleep(0.15)
         return real(*a, **kw)
 
-    monkeypatch.setattr(auth, "check_password_hash", slow_check)
+    monkeypatch.setattr(auth, "verify_password", slow_check)
     codes = []
 
     def attempt():
@@ -221,10 +238,10 @@ def test_email_links_use_the_configured_address_not_the_host_header(app):
 
 
 def test_unknown_email_still_runs_a_password_check(client, data, monkeypatch):
-    import booking_system.web.auth as auth
+    from booking_system.web import auth
     calls = []
-    real = auth.check_password_hash
-    monkeypatch.setattr(auth, "check_password_hash",
+    real = auth.verify_password
+    monkeypatch.setattr(auth, "verify_password",
                         lambda *a, **kw: calls.append(1) or real(*a, **kw))
     client.post("/login", data={"email": "nobody@uni.ac.uk", "password": "whatever-123"})
     assert calls
@@ -262,8 +279,8 @@ def test_a_code_only_completes_the_registration_started_in_the_same_browser(app,
     # victim's registration with the attacker's details, or vice versa.
     victim.post("/register/verify", data={"code": code_from_email(conn, "new@uni.ac.uk")})
     user = UserRepository(conn).get_by_email("new@uni.ac.uk")
-    from werkzeug.security import check_password_hash
-    assert user is None or not check_password_hash(user["password_hash"], "Attacker-pass-2027")
+    from booking_system.passwords import verify_password
+    assert user is None or not verify_password(user["password_hash"], "Attacker-pass-2027")[0]
 
 
 def test_a_guest_code_only_confirms_the_booking_made_in_the_same_browser(app, conn, data):

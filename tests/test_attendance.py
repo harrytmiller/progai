@@ -5,10 +5,15 @@ from datetime import date
 import pytest
 
 from booking_system.db import Status
-from booking_system.repositories import (BookingRepository, EventRepository,
-                                         NotificationRepository, SettingsRepository,
-                                         UserRepository)
-from booking_system.services import BookingError
+from booking_system.repositories import (
+    BookingRepository,
+    EventRepository,
+    NotificationRepository,
+    SettingsRepository,
+    UserRepository,
+)
+from booking_system.services import BookingError, BookingService
+from booking_system.services.appeals import AppealService
 from booking_system.services.housekeeping import Housekeeping
 
 from .conftest import NOW, THURSDAY, TODAY
@@ -54,13 +59,16 @@ def test_check_in_button_on_account_page(client, login, conn, data):
 
 def test_guest_checks_in_from_their_link(client, conn, data):
     bid = booking_at(conn, data, "09:00", "10:00")
-    conn.execute("UPDATE users SET is_guest = 1 WHERE user_id = ?", (data["alice"],))
+    conn.execute("UPDATE users SET is_guest = 1, password_hash = '' WHERE user_id = ?",
+                 (data["alice"],))
     token = BookingRepository(conn).get(bid)["manage_token"]
     client.post(f"/booking/{token}/checkin")
     assert BookingRepository(conn).get(bid)["checked_in_at"]
 
 
 def test_staff_mark_attendance(service, conn, data):
+    conn.execute("UPDATE resources SET department_id = ? WHERE resource_id = ?",
+                 (data["wmg"], data["room"]))                      # Sam's department
     came = booking_at(conn, data, "08:00", "08:30")
     missed = booking_at(conn, data, "08:30", "09:00", user="bob")
     service.mark_attendance(came, attended=True, actor_id=data["staff"])
@@ -145,19 +153,34 @@ def test_housekeeping_command(app, data):
 
 
 # ------------------------------------------------------- no-show restriction
-def add_no_shows(conn, data, days, user="alice"):
+def add_no_shows(conn, data, days, user="alice", start="10:00", end="11:00"):
+    """Past bookings recorded as no-shows the way an admin does it (the service
+    records each penalty; a raw status change would not count)."""
+    service = BookingService(conn)
     for d in days:
-        booking_at(conn, data, "10:00", "11:00", day=d, user=user, status=Status.NO_SHOW)
+        bid = booking_at(conn, data, start, end, day=d, user=user)
+        service.set_status(bid, Status.NO_SHOW)
 
 
-def test_three_no_shows_in_30_days_pause_booking(service, conn, data, make_request):
-    add_no_shows(conn, data, [date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)])
+def test_no_shows_on_two_different_days_suspend_booking(service, conn, data, make_request):
+    """The no-show rule: an account without a university record gets the same
+    rule, worked out from its own no-shows."""
+    add_no_shows(conn, data, [date(2026, 11, 3), date(2026, 11, 4)])
     problems = service.check(data["alice"], make_request(data["room"]))
-    assert any("missed 3 bookings" in p and "3 December" in p for p in problems)
+    assert any("two different days" in p and p.code == "BOOKER_RESTRICTED" for p in problems)
 
 
-def test_old_no_shows_and_cancellations_do_not_count(service, conn, data, make_request):
-    add_no_shows(conn, data, [date(2026, 10, 1), date(2026, 11, 2), date(2026, 11, 3)])
+def test_one_no_show_or_several_on_one_day_only_warn(service, conn, data, make_request):
+    add_no_shows(conn, data, [date(2026, 11, 3)])
+    add_no_shows(conn, data, [date(2026, 11, 3)], start="14:00", end="15:00")
+    assert service.check(data["alice"], make_request(data["room"])) == []
+    warnings = conn.execute("SELECT body FROM notification_logs WHERE recipient_email ="
+                            " 'alice@uni.ac.uk' AND subject = 'You missed a booking'").fetchall()
+    assert len(warnings) == 2 and all("Warning" in w[0] for w in warnings)
+
+
+def test_cancellations_do_not_count(service, conn, data, make_request):
+    add_no_shows(conn, data, [date(2026, 11, 2)])
     booking_at(conn, data, "10:00", "11:00", day=date(2026, 11, 4), status=Status.CANCELLED)
     assert service.check(data["alice"], make_request(data["room"])) == []
 
@@ -169,13 +192,15 @@ def test_admin_can_forgive_no_shows_or_exempt_someone(service, conn, data, make_
     users.set_no_show_exempt(data["alice"], True)
     assert service.check(data["alice"], make_request(data["room"])) == []
     users.set_no_show_exempt(data["alice"], False)
-    users.reset_no_shows(data["alice"], clock().isoformat(timespec="minutes"))
+    AppealService(conn, clock).forgive_no_shows(data["alice"], data["admin"])
     assert service.check(data["alice"], make_request(data["room"])) == []
 
 
-def test_admins_can_still_book_for_a_restricted_student(service, conn, data, make_request):
+def test_admins_cannot_book_around_a_restriction(service, conn, data, make_request):
+    """Phase 2: an on-behalf booking follows the person's restrictions too."""
     add_no_shows(conn, data, [date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)])
-    assert service.create(data["alice"], make_request(data["room"]), enforce_policy=False)
+    with pytest.raises(BookingError):
+        service.create(data["alice"], make_request(data["room"]), enforce_policy=False)
 
 
 def test_suspended_people_cannot_book(service, conn, data, make_request):
@@ -188,7 +213,8 @@ def test_account_page_shows_missed_bookings(client, login, conn, data):
     add_no_shows(conn, data, [date(2026, 11, 2), date(2026, 11, 3)])
     login("alice@uni.ac.uk")
     html = client.get("/account/").get_data(as_text=True)
-    assert "2 of 3 missed bookings" in html
+    assert "2 no-shows</strong> counted, on 2 days" in html
+    assert "Booking is suspended" in html
 
 
 # --------------------------------------------------------------- status rules
@@ -206,25 +232,18 @@ def test_past_booking_status_can_be_corrected(service, conn, data):
     assert BookingRepository(conn).get(bid)["status_id"] == Status.COMPLETED
 
 
-def test_reactivation_checks_every_rule(service, data, make_request):
-    a = service.create(data["alice"], make_request(data["room"]))
-    service.cancel(a, is_admin=True)
-    service.create(data["alice"], make_request(data["lab"]))
-    with pytest.raises(BookingError, match="another booking at that time"):
-        service.set_status(a, Status.CONFIRMED)
-
-
 def test_admin_edit_is_all_or_nothing(client, login, conn, data, service, make_request):
     a = service.create(data["alice"], make_request(data["room"], start="10:00", end="11:00"))
-    service.cancel(a, is_admin=True)
     service.create(data["bob"], make_request(data["room"], start="12:00", end="13:00"))
     login("admin@uni.ac.uk")
     res = client.post(f"/admin/bookings/{a}", data={
         "resource_id": data["room"], "booking_date": THURSDAY.isoformat(),
-        "start_time": "12:00", "end_time": "13:00", "reason": "Individual study",
-        "attendees": 1, "status_id": Status.CONFIRMED})
+        "start_time": "12:00", "end_time": "13:00", "reason": "Group project work",
+        "attendees": 2, "status_id": Status.CONFIRMED})
     assert "already booked" in res.get_data(as_text=True)
-    assert BookingRepository(conn).get(a)["status_id"] == Status.CANCELLED   # unchanged
+    booking = BookingRepository(conn).get(a)                                 # unchanged
+    assert (booking["start_time"], booking["reason"], booking["attendees"]) == \
+        ("10:00", "Individual study", 1)
 
 
 # ---------------------------------------------------------------- audit trail

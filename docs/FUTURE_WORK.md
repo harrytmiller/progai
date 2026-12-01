@@ -32,8 +32,9 @@ would be untestable code that proves nothing.
    audience and expiry, and reads `email`, `name` and the employee/student number claim.
 3. The system finds the user by University ID (or creates one, which replaces email-code
    registration), records `last_login_at`, and starts a session as now.
-4. Role comes from a group claim (e.g. `LearningResources-Admins` → admin), so access is
-   managed centrally and removed when someone leaves.
+4. Admin access comes from a group claim (e.g. `LearningResources-Admins`) instead of the
+   `ADMIN_EMAILS` list, so it is managed centrally, needs no restart and is removed when
+   someone leaves. `permissions.is_admin` is the one place that would change.
 5. Passwords, lockout, registration codes and local TOTP are switched off for SSO users,
    because the provider does MFA. Guests could keep the email-code flow.
 
@@ -44,7 +45,10 @@ of the layered design.
 ## PostgreSQL
 
 *Why not built:* it needs a database server for the demo and every developer; SQLite meets
-the prototype's needs and keeps the live demo dependency-free.
+the prototype's needs and keeps the live demo dependency-free. Measured on a laptop
+(`docs/TEST_REPORT.md`, *Load*, service level): 0 errors with 4,000 students booking at
+once from 128 threads. Move when the site needs more than one server process, or when a load test on the
+production server shows waits people would notice.
 
 *What would change (small, because all SQL is in `repositories.py`, `db.py`, `schema.sql`):*
 - placeholders `?` → `%s` (psycopg); `INSERT ... RETURNING id` instead of `lastrowid`;
@@ -62,3 +66,17 @@ the prototype's needs and keeps the live demo dependency-free.
 - Push notifications or Microsoft Teams messages instead of email.
 - Predicting no-shows from history to over-book slightly, like airlines (an ethics
   discussion: who gets bumped?).
+
+## After Phase 1
+
+- **Directory feed:** the directory tables are filled by `flask --app run import-directory`.
+  Next: a scheduled sync from the student-records and HR systems (or SSO claims, above),
+  including email changes and leavers.
+- **Keyed code hashing:** store one-time codes as HMAC(secret, email + code) so a database
+  read during a code's 15 minutes can't be used to brute-force it.
+- **Multi-day device loans:** the booking model is one day; overnight loans need date ranges
+  (with PostgreSQL an exclusion constraint on a `tstzrange` would enforce no overlap).
+- **JSON API:** error codes and HTTP statuses (`codes.py`) are ready for one.
+- **Event sign-ups for guests** (with the same email-code check).
+- **Penalties for late returns** once the institution decides a policy (days late are
+  already recorded).

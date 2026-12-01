@@ -5,20 +5,30 @@ from datetime import date, timedelta
 import pytest
 
 from booking_system.db import Status
-from booking_system.permissions import ROLE_PERMISSIONS, can
-from booking_system.repositories import BookingRepository, ResourceRepository, UserRepository
+from booking_system.permissions import ADMIN_ONLY, ROLE_PERMISSIONS, can, permissions_of
+from booking_system.repositories import (
+    BookingRepository,
+    ResourceRepository,
+    UserRepository,
+)
 
 from .conftest import PASSWORD, THURSDAY, TODAY
 
 
 # ---------------------------------------------------------------- permissions
 def test_permission_matrix():
-    assert can({"role": "admin"}, "manage_users")
+    admin = {"role": "staff", "staff_id": "9999999", "is_guest": 0, "anonymised_at": None,
+             "email": "admin@uni.ac.uk"}                  # listed in ADMIN_EMAILS (conftest)
+    assert can(admin, "manage_users")
     assert can({"role": "staff"}, "mark_attendance") and not can({"role": "staff"}, "manage_users")
     assert can({"role": "staff"}, "create_recurring")
     assert not can({"role": "student"}, "mark_attendance")
     assert not can(None, "book")
-    assert ROLE_PERMISSIONS["admin"] >= ROLE_PERMISSIONS["staff"] >= ROLE_PERMISSIONS["student"]
+    assert ROLE_PERMISSIONS["staff"] >= ROLE_PERMISSIONS["student"]
+    # admins are staff with admin access on top: they book and wait like any staff
+    assert permissions_of(admin) == ROLE_PERMISSIONS["staff"] | ADMIN_ONLY
+    assert can(admin, "book") and can(admin, "join_waitlist")
+    assert not can({"role": "admin"}, "manage_users")    # a stored "admin" role means nothing
 
 
 def test_staff_have_their_own_limits(service, data, make_request):
@@ -52,11 +62,11 @@ def wmg_lab(conn, data):
 
 def test_staff_see_bookings_for_their_departments_resources(client, login, conn, data, wmg_lab,
                                                            service, make_request):
-    service.create(data["bob"], make_request(wmg_lab, day=TODAY, start="10:00", end="11:00"))
+    service.create(data["staff"], make_request(wmg_lab, day=TODAY, start="10:00", end="11:00"))
     service.create(data["alice"], make_request(data["room"], day=TODAY, start="10:00", end="11:00"))
     login("staff@uni.ac.uk")
     html = client.get("/staff/").get_data(as_text=True)
-    assert "Lab 1" in html and "Bob Student" in html
+    assert "Lab 1" in html and "Sam Staff" in html
     assert "Study Room 1" not in html                                 # not their department
 
 
@@ -127,12 +137,18 @@ def test_admin_suspends_and_unsuspends(client, login, conn, data, service, make_
     assert service.check(data["alice"], make_request(data["room"])) == []
 
 
-def test_admin_clears_no_shows_and_sets_exemption(client, login, conn, data):
+def test_admin_clears_no_shows_and_sets_exemption(client, login, conn, data, service):
+    from booking_system.repositories import NoShowRepository
+    NoShowRepository(conn).add(data["alice"], None, None, "booking", 9001)
     login("admin@uni.ac.uk")
     client.post(f"/admin/users/{data['alice']}/no-shows/reset")
     client.post(f"/admin/users/{data['alice']}/no-shows/exempt", data={"exempt": "1"})
     user = UserRepository(conn).get(data["alice"])
-    assert user["no_show_reset_at"] and user["no_show_exempt"] == 1
+    assert user["no_show_exempt"] == 1
+    # forgiveness is recorded on each no-show (the history is kept, it stops counting)
+    assert service.no_show_status(data["alice"])["count"] == 0
+    assert conn.execute("SELECT forgiven_at FROM no_show_events WHERE source_id = 9001"
+                        ).fetchone()[0]
 
 
 def test_deleting_someone_with_history_anonymises_them(client, login, conn, data):
@@ -164,7 +180,7 @@ def test_deleting_your_own_account_anonymises_and_logs_out(client, login, conn, 
 
 def test_activity_log_and_outbox(client, login, conn, data, service, make_request):
     service.create(data["alice"], make_request(data["room"]))
-    conn.execute("INSERT INTO emails (to_address, subject, body) VALUES ('x@uni.ac.uk', 'Hi', 'B')")
+    conn.execute("INSERT INTO notification_logs (recipient_email, subject, body) VALUES ('x@uni.ac.uk', 'Hi', 'B')")
     login("admin@uni.ac.uk")
     assert "created" in client.get("/admin/activity").get_data(as_text=True)
     assert "x@uni.ac.uk" in client.get("/admin/outbox").get_data(as_text=True)

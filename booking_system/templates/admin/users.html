@@ -1,7 +1,7 @@
 {% extends "admin/base_admin.html" %}
 {% block admin %}
 <h1>Users</h1>
-<p class="muted">Admins manage everything. Staff can see and mark attendance for their own department's resources and create recurring bookings. Students book within the limits in Settings. <em>Guest</em> records come from booking without an account. Open a person to see their full record.</p>
+<p class="muted">Admins are members of staff whose email is listed in <code>ADMIN_EMAILS</code> on the server (the <code>.env</code> file): they keep their staff access and manage everything. Staff can see and mark attendance for their own department's resources and create recurring bookings. Students book within the limits in Settings. <em>Guest</em> records come from booking without an account. Open a person to see their full record.</p>
 <form method="get" class="inline-form">
   <label>Search<input name="q" value="{{ q }}" placeholder="Name, email or University ID"></label>
   <label>Role<select name="role"><option value="">All</option>
@@ -19,13 +19,17 @@
     <td>{{ u.university_id }}</td><td>{{ u.email }}</td>
     <td>{{ u.department or '—' }}<br><span class="muted">{{ u.course or '' }}</span></td>
     <td>
+      {% if u.identity_verified_at %}
+      {{ u.role }}{% if is_admin(u) %} · <strong>admin</strong>{% endif %} <span class="muted small-text">(university record)</span>
+      {% else %}
       <form method="post" action="{{ url_for('admin.set_role', user_id=u.user_id, q=q) }}" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <select name="role" aria-label="Role for {{ u.full_name }}" data-autosubmit>
-          {% for r in ['student', 'staff', 'admin'] %}<option {% if u.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
+          {% for r in ['student', 'staff'] %}<option {% if u.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
         </select>
         <noscript><button class="small">Set</button></noscript>
       </form>
+      {% endif %}
     </td>
     <td>
       {% if u.user_id != current_user.user_id %}

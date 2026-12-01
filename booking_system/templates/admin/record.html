@@ -1,0 +1,110 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<p><a href="{{ url_for('admin.records', kind=kind) }}">← {{ 'Student' if kind == 'student' else 'Staff' }} records</a></p>
+<h1>{{ record.full_name }}</h1>
+
+<div class="grid2">
+<section class="panel" aria-labelledby="rec-h">
+  <h2 id="rec-h">University record</h2>
+  <dl class="booking-summary">
+    <div><dt>{{ 'Student number' if kind == 'student' else 'Staff ID' }}</dt><dd class="mono">{{ record.institutional_id }}</dd></div>
+    <div><dt>Email</dt><dd>{{ record.email }}</dd></div>
+    <div><dt>{{ 'Course' if kind == 'student' else 'Department' }}</dt><dd>{{ (record.course if kind == 'student' else record.department) or '—' }}</dd></div>
+    <div><dt>On record since</dt><dd>{{ record.created_at|local_time }}</dd></div>
+    <div><dt>Account</dt><dd>{% if user and not user.is_guest %}Registered {{ user.created_at|local_time }} · <a href="{{ url_for('admin.user_record', user_id=user.user_id) }}">account page</a>{% elif user %}Guest bookings only (no account){% else %}Not registered{% endif %}</dd></div>
+  </dl>
+</section>
+
+<section class="panel" aria-labelledby="restr-h">
+  <h2 id="restr-h">No-shows and restriction</h2>
+  <p><strong>{{ record.no_show_count }}</strong> counted no-show{{ '' if record.no_show_count == 1 else 's' }}.
+    {% if record.is_restricted %}<strong>Booking is restricted</strong> ({{ 'automatically, no-show rule' if record.restricted_by == 'no_show_rule' else 'by an admin' }}{% if record.restricted_until %}, until {{ record.restricted_until|nice_date }}{% endif %}).{% else %}Not restricted.{% endif %}</p>
+  <form method="post" action="{{ url_for('admin.record_restriction', kind=kind, key=record.institutional_id) }}" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if record.is_restricted %}
+    <input type="hidden" name="restricted" value="0">
+    <button class="secondary small" type="submit">Lift restriction</button>
+    {% else %}
+    <input type="hidden" name="restricted" value="1">
+    <input name="reason" maxlength="200" required placeholder="Reason (told to the person)" aria-label="Reason for restricting">
+    <button class="secondary small" type="submit">Restrict booking</button>
+    {% endif %}
+  </form>
+  {% if user %}
+  <form method="post" action="{{ url_for('admin.reset_no_shows', user_id=user.user_id) }}" data-confirm="Forgive every counted no-show? The history is kept.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="secondary small" type="submit">Forgive no-shows</button>
+  </form>
+  {% endif %}
+</section>
+</div>
+
+<section aria-labelledby="stats-h">
+  <h2 id="stats-h">Bookings ({{ bookings|length }})</h2>
+  <p class="muted">{% for name, n in statuses.items() %}{{ name }}: {{ n }}{% if not loop.last %} · {% endif %}{% else %}None yet.{% endfor %}</p>
+  {% if bookings %}
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Resource</th><th>Made as</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for b in bookings %}
+    <tr><td><a href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">#{{ b.booking_id }}</a></td>
+      <td>{{ b.booking_date|nice_date }}{% if b.end_date != b.booking_date %} – {{ b.end_date|nice_date }}{% endif %}</td>
+      <td>{{ b.start_time }}–{{ b.end_time }}</td><td>{{ b.resource_name }}</td>
+      <td>{{ 'Guest' if b.booked_as_guest else 'Account' }}</td>
+      <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+{% if kind == 'student' %}
+<section aria-labelledby="att-h">
+  <h2 id="att-h">Event places</h2>
+  {% if attendance %}
+  <table class="data">
+    <thead><tr><th>Event</th><th>When</th><th>Place</th><th>Attendance</th></tr></thead>
+    <tbody>
+    {% for a in attendance %}
+    <tr><td>{{ a.event_title or 'Staff event' }}<br><span class="muted">{{ a.resource_name }} · {{ a.event_status }}</span></td>
+      <td>{{ a.booking_date|nice_date }} {{ a.start_time }}–{{ a.end_time }}</td>
+      <td>{{ a.status }}</td><td>{{ a.outcome or '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No event places.</p>{% endif %}
+</section>
+{% endif %}
+
+<section aria-labelledby="ns-h">
+  <h2 id="ns-h">No-show history</h2>
+  {% if no_shows %}
+  <table class="data">
+    <thead><tr><th>Recorded</th><th>For</th><th>Reason</th><th>Counts?</th></tr></thead>
+    <tbody>
+    {% for e in no_shows %}
+    <tr><td>{{ e.created_at|local_time }}</td>
+      <td>{% if e.source_type == 'booking' %}<a href="{{ url_for('admin.edit_booking', booking_id=e.source_id) }}">booking #{{ e.source_id }}</a>{% else %}event place #{{ e.source_id }}{% endif %}</td>
+      <td>{{ e.reason or '—' }}</td>
+      <td>{% if e.forgiven_at %}Forgiven {{ e.forgiven_at|local_time }}{% elif e.voided_at %}Corrected {{ e.voided_at|local_time }}{% else %}Yes{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">None recorded.</p>{% endif %}
+</section>
+
+<section aria-labelledby="ap-h">
+  <h2 id="ap-h">Appeals</h2>
+  {% if appeals %}
+  <table class="data">
+    <thead><tr><th>#</th><th>Sent</th><th>Reason</th><th>Decision</th></tr></thead>
+    <tbody>
+    {% for a in appeals %}
+    <tr><td>{{ a.appeal_id }}</td><td>{{ a.created_at|local_time }}</td><td>{{ a.reason }}</td>
+      <td>{{ a.status }}{% if a.reviewed_at %} · {{ a.reviewer_name or 'an admin' }}, {{ a.reviewed_at[:10] }}{% endif %}{% if a.admin_notes %}<br><span class="muted">{{ a.admin_notes }}</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No appeals.</p>{% endif %}
+</section>
+{% endblock %}

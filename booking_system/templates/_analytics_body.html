@@ -1,5 +1,5 @@
 {# Shared by admin/analytics.html and staff/analytics.html #}
-{% macro csv(name) %}<a class="small-text" href="{{ url_for(export_endpoint, dataset=name, **{'from': report.date_from, 'to': report.date_to, 'department_id': filters.department_id or '', 'type_id': filters.type_id or ''}) }}">Download CSV</a>{% endmacro %}
+{% macro csv(name) %}<a class="small-text" href="{{ url_for(export_endpoint, dataset=name, **{'from': report.date_from, 'to': report.date_to, 'department_id': filters.department_id or '', 'type_id': filters.type_id or '', 'category': filters.category or ''}) }}">Download CSV</a>{% endmacro %}
 {% macro chart(key, title, note='', dataset=None) %}
 <section class="viz-card" aria-labelledby="{{ key }}-h">
   <h2 id="{{ key }}-h">{{ title }}</h2>
@@ -23,12 +23,28 @@
   <label>To<input type="date" name="to" value="{{ report.date_to }}"></label>
   <label>Department (of the person)<select name="department_id"><option value="">All</option>
     {% for d in departments %}<option value="{{ d.department_id }}" {% if filters.department_id == d.department_id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
+  <label>Category<select name="category"><option value="">All</option>
+    {% for value, name in categories.items() %}<option value="{{ value }}" {% if filters.category == value %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
   <label>Resource type<select name="type_id"><option value="">All</option>
     {% for t in types %}<option value="{{ t.type_id }}" {% if filters.type_id == t.type_id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
   <button type="submit" class="small">Update</button>
 </form>
 
 {% set s = report.summary %}
+{% if kpis %}
+<div class="stats" aria-label="Key figures">
+  <div class="stat"><span class="stat-value">{{ kpis.total }}</span><span class="stat-label">Total bookings (period)</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.upcoming }}</span><span class="stat-label">Upcoming bookings (now)</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.completed }}</span><span class="stat-label">Completed bookings (period)</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.active_resources }}</span><span class="stat-label">Active resources</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.pending_requests }}</span><span class="stat-label">Requests waiting (rooms, devices, computers)</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.checked_out }}</span><span class="stat-label">Checked-out devices</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.overdue }}</span><span class="stat-label">Overdue devices</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.restricted }}</span><span class="stat-label">Restricted university records</span></div>
+  <div class="stat"><span class="stat-value">{{ kpis.pending_appeals }}</span><span class="stat-label">Pending appeals</span></div>
+  <div class="stat"><span class="stat-value">{{ '{:.0%}'.format(kpis.cancellation_rate) }}</span><span class="stat-label">Cancellation rate ({{ kpis.cancelled }} of {{ kpis.resolved }} resolved)</span></div>
+</div>
+{% endif %}
 <div class="stats" aria-label="Summary">
   <div class="stat"><span class="stat-value">{{ s.total }}</span><span class="stat-label">bookings</span></div>
   <div class="stat"><span class="stat-value">{{ '%.0f'|format(s.booked_hours) }}</span><span class="stat-label">hours held</span></div>
@@ -45,8 +61,10 @@
 {% endif %}
 
 <div class="viz-grid">
+  {{ chart('most_booked', 'Most booked resources', 'Confirmed, checked-out, completed and returned bookings in the period (cancelled, no-show, released and pending ones are not counted).', 'by_type') }}
+  {{ chart('starts', 'When bookings start (demand)', 'Each booking counted once, in the hour it starts, cancelled ones included. Compare with Busiest times, which shows occupancy.', 'peak_times') }}
   {{ chart('utilisation', 'Utilisation by resource', "Share of each resource's open hours that was booked (no-shows included, cancellations not).") }}
-  {{ chart('heatmap', 'Busiest times', 'How many bookings held each hour of the week. Darker is busier; hover a cell for the number.', 'peak_times') }}
+  {{ chart('heatmap', 'Busiest times (occupancy)', 'Occupied resource-hours: every hour of the week a booking that held its slot covered. Darker is busier; hover a cell for the number.', 'peak_times') }}
   {{ chart('weekly', 'Bookings per week', 'Weeks marked * are only partly inside the chosen period, so their totals are lower.') }}
   {{ chart('no_shows', 'No-show rate by resource', 'No-shows divided by bookings whose outcome is known (completed or no-show).') }}
   {{ chart('by_type', 'By resource type') }}
@@ -61,6 +79,34 @@
     {{ csv('by_status') }}
   </section>
 </div>
+
+<section class="panel" aria-labelledby="rates-h">
+  <h2 id="rates-h">Cancellations and no-shows by category</h2>
+  <p class="muted small-text">Share of <strong>resolved</strong> bookings in the period (completed or returned, no-show, released, cancelled). Bookings still to come, still out, or waiting for approval are left out, so they can't make the rates look lower. Uncollected device releases are counted once, here, not again as no-shows.</p>
+  {% if report.outcomes_by_category %}
+  <table class="data">
+    <thead><tr><th>Category</th><th>Resolved</th><th>Completed</th><th>No-shows</th><th>Uncollected device releases</th><th>User cancellations</th><th>Admin cancellations</th><th>Closure cancellations</th><th>Other</th></tr></thead>
+    <tbody>
+    {% for r in report.outcomes_by_category %}
+    <tr><td>{{ r.label }}</td><td>{{ r.resolved }}</td>
+      {% for key in ('completed', 'no_shows', 'uncollected', 'user_cancelled', 'admin_cancelled', 'closure_cancelled') %}<td>{{ r[key] }} <span class="muted">({{ '{:.0%}'.format(r.rates[key]) }})</span></td>{% endfor %}
+      <td>{{ r.released_other + r.other_cancelled }} <span class="muted small-text">operational releases, system or unrecorded cancellations</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No resolved bookings in this period.</p>{% endif %}
+</section>
+
+{% if underused is defined and underused %}
+<section class="panel" aria-labelledby="under-h">
+  <h2 id="under-h">Underused resources (last 30 days)</h2>
+  <p class="muted small-text">Utilisation = occupied time ÷ available time over the 30 days before today. Rooms and labs: completed or confirmed bookings against opening hours minus closures. Devices: time actually out on loan against the whole period. Resources with no open time are not ranked.</p>
+  <table class="data">
+    <thead><tr><th>Resource</th><th>Category</th><th>Occupied hours</th><th>Available hours</th><th>Utilisation</th></tr></thead>
+    <tbody>{% for u in underused %}<tr><td>{{ u.name }}</td><td>{{ categories.get(u.category, u.category) }}</td><td>{{ '%.1f'|format(u.occupied_minutes / 60) }}</td><td>{{ '%.0f'|format(u.open_minutes / 60) }}</td><td>{{ '{:.1%}'.format(u.utilisation) }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
 
 <details class="panel">
   <summary>How these numbers are calculated</summary>

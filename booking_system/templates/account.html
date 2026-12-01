@@ -13,9 +13,31 @@
   {% if no_shows.exempt %}
   <p>You're exempt from the no-show limit.</p>
   {% else %}
-  <p><strong>{{ no_shows.count }} of {{ no_shows.max }} missed bookings</strong> in the last {{ no_shows.window }} days.
-    {% if no_shows.restricted_until %}New bookings are paused until {{ no_shows.restricted_until.isoformat()|nice_date }}.{% else %}Check in when you arrive, or cancel bookings you no longer need.{% endif %}</p>
+  <p><strong>{{ no_shows.count }} no-show{{ '' if no_shows.count == 1 else 's' }}</strong> counted{% if no_shows.count %}, on {{ no_shows.days }} day{{ '' if no_shows.days == 1 else 's' }}{% endif %} (missed bookings, event places and uncollected devices).
+    {% if no_shows.restricted %}Booking is suspended{% if no_shows.until %} until {{ no_shows.until|nice_date }}{% endif %}. If you had a good reason, appeal below.{% elif no_shows.days == 1 and no_shows.ban_days %}A no-show on another day would suspend booking for {{ no_shows.ban_days }} days. Check in when you arrive, or cancel bookings you no longer need.{% else %}Check in when you arrive, or cancel bookings you no longer need.{% endif %}</p>
   {% endif %}
+</section>
+{% endif %}
+
+{% set suspended = current_user.suspended_until and current_user.suspended_until >= today %}
+{% if record and (record.no_show_count or record.is_restricted or suspended or appeals) %}
+<section class="panel" aria-labelledby="appeal-h">
+  <h2 id="appeal-h">Your university record</h2>
+  <p><strong>{{ record.no_show_count }}</strong> no-show{{ 's' if record.no_show_count != 1 }} counted on your record{% if no_shows.restricted %}, and <strong>booking is {{ 'suspended' if no_shows.restricted_by == 'no_show_rule' else 'restricted' }}{% if no_shows.until %} until {{ no_shows.until|nice_date }}{% endif %}</strong>{% endif %}.</p>
+  {% set pending = appeals|selectattr('status', 'equalto', 'pending')|list %}
+  {% if pending %}
+  <p>Your appeal sent on {{ pending[0].created_at[:10]|nice_date }} is waiting for a decision.</p>
+  {% elif record.no_show_count or record.is_restricted or suspended %}
+  <form method="post" action="{{ url_for('account.appeal') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label><span>Appeal <span class="hint">tell the Learning Resources team what happened (10–2000 characters)</span></span>
+      <textarea name="reason" required minlength="10" maxlength="2000" rows="3"></textarea></label>
+    <button class="secondary small" type="submit">Send appeal</button>
+  </form>
+  {% endif %}
+  {% for a in appeals if a.status != 'pending' %}
+  <p class="muted small-text">Appeal of {{ a.created_at[:10]|nice_date }}: <strong>{{ a.status }}</strong>{% if a.admin_notes %} – {{ a.admin_notes }}{% endif %}</p>
+  {% endfor %}
 </section>
 {% endif %}
 
@@ -32,25 +54,34 @@
     <tr>
       <td>#{{ b.booking_id }}{% if b.series_id %}<br><span class="muted">series</span>{% endif %}</td>
       <td>{{ b.booking_date|nice_date }}</td>
-      <td>{{ b.start_time }}–{{ b.end_time }}</td>
-      <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span></td>
-      <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}</td>
+      <td>{{ b.start_time }}–{% if b.open_ended %}open-ended{% else %}{{ b.end_time }}{% if b.end_date != b.booking_date %}<br><span class="muted">ends {{ b.end_date|nice_date }}</span>{% endif %}{% endif %}</td>
+      <td>{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }} · {{ b.location }}</span></td>
+      <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}
+        {% if b.status_id != 1 %}<br><span class="badge status-{{ b.status_code }}">{{ b.status }}</span>{% endif %}
+        {% if b.booking_type == 'staff_event' %}<br><span class="muted">event · {{ b.event_capacity }} places</span>{% endif %}
+        {% if b.request_note %}<br><span class="muted">{{ 'Request for another device' if b.device else 'Extra appointment request' }}: {{ b.request_note }}</span>{% endif %}
+        {% for x in b.extensions or [] if x.status == 'pending' %}<br><span class="badge status-pending_approval">Extension requested</span>{% endfor %}</td>
       <td class="actions">
+        {% if b.device and b.status_id == 1 %}<span class="muted">Collect from the desk at {{ b.start_time }}</span>{% endif %}
+        {% if b.status_code == 'checked_out' %}<span class="muted">{% if b.open_ended %}Open-ended loan{% else %}Due back {{ b.expected_return_at|replace('T', ' ') }}{% endif %}</span>{% endif %}
+        {% if b.device and b.status_id in (1, 6) and not b.open_ended %}<a class="button secondary small" href="{{ url_for('account.extend_loan', booking_id=b.booking_id) }}">Keep it longer</a>{% endif %}
+        {% if b.booking_type == 'staff_private' and b.status_id == 1 and not b.started %}<a class="button secondary small" href="{{ url_for('account.host_event', booking_id=b.booking_id) }}">Host an event</a>{% endif %}
+        {% if b.status_id in (1, 6) %}<span class="small-text"><a href="{{ url_for('account.booking_calendar', booking_id=b.booking_id) }}">Download calendar file</a> · <a href="{{ google_calendar_url(b) }}" target="_blank" rel="noopener">Add to Google Calendar</a></span>{% endif %}
         {% if b.can_check_in %}
         <form method="post" action="{{ url_for('public.check_in', booking_id=b.booking_id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="small" type="submit">Check in</button>
         </form>
         {% elif b.checked_in_at %}<span class="badge status-completed">Checked in</span>{% endif %}
-        {% if not b.started %}
-        <a class="button secondary small" href="{{ url_for('account.change_booking', booking_id=b.booking_id) }}">Reschedule</a>
+        {% if not b.started and b.status_code in ('confirmed', 'pending_approval') %}
+        {% if b.status_code == 'confirmed' %}<a class="button secondary small" href="{{ url_for('account.change_booking', booking_id=b.booking_id) }}">Reschedule</a>{% endif %}
         <form method="post" action="{{ url_for('public.cancel_booking', booking_id=b.booking_id) }}"
               data-confirm="Cancel booking #{{ b.booking_id }}?">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="next" value="account">
           <button class="secondary small" type="submit">Cancel</button>
         </form>
-        {% elif not b.checked_in_at and not b.can_check_in %}<span class="muted">In progress</span>{% endif %}
+        {% elif not b.checked_in_at and not b.can_check_in and not b.device %}<span class="muted">In progress</span>{% endif %}
       </td>
     </tr>
     {% endfor %}
@@ -106,6 +137,16 @@
 <div class="grid2 account-forms">
   <section class="panel" aria-labelledby="details-h">
     <h2 id="details-h">Your details</h2>
+    {% if current_user.identity_verified_at %}
+    <dl class="rules">
+      <div><dt>{{ 'Student number' if current_user.role == 'student' else 'Staff ID' }}</dt><dd class="mono">{{ current_user.university_id }}</dd></div>
+      <div><dt>Name</dt><dd>{{ current_user.full_name }}</dd></div>
+      <div><dt>Email</dt><dd>{{ current_user.email }}</dd></div>
+      {% if current_user.course %}<div><dt>Course</dt><dd>{{ current_user.course }}</dd></div>{% endif %}
+      {% if current_user.department %}<div><dt>Department</dt><dd>{{ current_user.department }}</dd></div>{% endif %}
+    </dl>
+    <p class="hint">These come from your university record (verified {{ current_user.identity_verified_at[:10] }}). If something is wrong, ask your Student Office or HR to correct the record.</p>
+    {% else %}
     <form method="post" action="{{ url_for('account.update_details') }}" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>University ID<input value="{{ current_user.university_id }}" disabled></label>
@@ -122,6 +163,7 @@
       <p class="hint">University ID and email can only be changed by the Learning Resources team.</p>
       <button type="submit">Save details</button>
     </form>
+    {% endif %}
   </section>
 
   <section class="panel" aria-labelledby="pw-h">

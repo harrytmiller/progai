@@ -22,10 +22,11 @@ table (`code_from_email`).
 | Data | `test_db.py`, `test_repositories.py` | CRUD, constraints, triggers, migrations from the old schema, indexes used, transactions and savepoints, a real two-thread race |
 | Service | `test_services.py`, `test_attendance.py`, `test_features.py`, `test_analytics.py` | every booking rule, status transitions, no-show logic, waitlist, series, closures, housekeeping, analytics numbers checked against a hand-worked dataset |
 | End to end | `test_routes.py`, `test_auth.py`, `test_staff_admin.py`, `test_admin_pages.py`, `test_hardening.py`, `test_review_fixes.py` | real HTTP requests through Flask: permissions, flows, error pages, headers, CSV, no inline JS |
+| Whole-app sweeps | `test_security_audit.py`, `test_demo_database.py` | every route for every kind of visitor; the seeded demo data used end to end |
 
 ## Test-driven development: evidence
 
-1. The review wrote **16 probe tests** (kept in `review/test_zz_review_probes.py`) that *passed while each bug existed* (race,
+1. The review wrote **16 probe tests** (kept with the review, not in this package) that *passed while each bug existed* (race,
    XSS, CSV injection, time bug, 500 error, half-applied edit, missing checks, no-show
    gaps, guest takeover, no lockout, enumeration, GET side effect, no login link, no
    analytics, history deletion).
@@ -88,3 +89,52 @@ fixed. That is the TDD loop applied to review findings, and good material for th
   charts, tables), Staff page, a student record; browser console showed **no CSP errors**.
 - Restarted the server: the admin session survived (persistent secret key).
 - Code linted with `ruff check --select E,F,W,B` (no findings).
+
+## Rounds 4 and 5 (28-29 Nov 2026)
+
+`python -m pytest` runs **881 tests** in 35 files (94% line coverage). New files:
+
+| File | What it proves |
+|---|---|
+| `test_availability_rules.py` (16) | nothing is available until an admin sets it; rooms only in slots inside 08:00-20:00 (form and database); devices only on their collection days, 09:00-16:00; each resource page shows how its availability is set; guests follow account rules; the owner's staff record makes an admin; the quiet Admin button |
+| `test_round5.py` (39) | device collection days (default none, bulk by kind, preview then cancel, database triggers, the booking page, the v11 upgrade); devices at a time (students one, overdue counts; staff three then a request; settings; approved requests can't move; undecided ones withdrawn; auto-release only for computers); extensions on collection days and never into a student's next loan; guests extend and appeal from their link and request a 4th device; suspensions appealable; welcome, lockout, password and two-step emails; admin alerts and their setting; the demo data follows every rule on every weekday; series and the waiting list can't get round the rules; the three confirmed rules (students' firm one-device limit with no request offered, *at a time* = overlapping dates, no device series) |
+
+Tests that create devices give them every day as collection days (an autouse fixture in
+`conftest.py`, the same as what the upgrade gives existing devices); tests of the "no days
+until an admin sets them" rule use `@pytest.mark.no_device_days`.
+
+## Round 3 (28 Nov 2026)
+
+`python -m pytest` runs **825 tests** in 33 files (94% line coverage). New files:
+
+| File | What it proves |
+|---|---|
+| `test_security_audit.py` (40) | walks **every route**: each of the 68 POST routes refuses a missing CSRF token for visitors, students, staff and admins; private pages send visitors to log in; admin and staff pages refuse lower roles; refused admin posts change nothing; no redirect ever leaves the site; typed text is escaped in pages and emails; CSV exports can't carry formulas; hostile input on every route never gives a server error |
+| `test_demo_database.py` (35) | the seeded demo database used as it is: registration and guest booking by the directory's people, every page for every demo role, who can book what, the study-room allowance, the Requests page cleared, events hosted, open-ended loans returned, scheduled checks |
+| `test_password_reset.py` (8) | forgotten-password reset: same answer for unknown addresses, code tied to the browser, rate limits, other sessions ended, lockout cleared |
+| `test_admin_access.py` (43) | admin access from `ADMIN_EMAILS` only: how the list is read (and a typo stops start-up), `.env` read only at a real start-up and never over the real environment, who is an admin (linked staff only), admins keep staff access and book as staff, admins never decide their own things (service and every admin form), the last admin, alerts and retention, `flask admins`, the v9 upgrade of former admin accounts |
+
+The `admin_emails` fixture in `conftest.py` lists Ada Admin (a linked member of staff) in
+`ADMIN_EMAILS` for every test, the way `.env` does for the running app.
+
+## Phase 1 (26 Nov 2026)
+
+`python -m pytest` now runs **427 tests** (was 293), 93% line coverage. New files:
+
+| File | What it proves |
+|---|---|
+| `test_phase1_db.py` | v3 → v4 upgrade keeps every row (synthetic and real demo database), quarantine instead of loss, fail-closed upgrade, every new constraint and trigger, append-only audit, notification status, seed repeatability, CLI tools |
+| `test_phase1_identity.py` | directory-verified registration (student, staff), mismatches get nothing, no enumeration, no admin self-registration, codes expire / single use / bound to the browser, per-client limit, guest verification, linking (and not linking others), concurrent linking, legacy linking, Argon2id, clock time zone, locked identity fields |
+| `test_phase1_engine.py` | error codes, restriction and policy codes, clock-change times, booking types and roles, state machine and audit, no-show counter on every path, device loans, overdue blocking, computer requests and holds, idempotent create, events, appeals, restrictions, review fixes |
+| `test_phase1_pages.py` | the new pages over HTTP, server-side role checks, IDOR, idempotency keys over HTTP, HSTS, production refusal, admin audit, busy database |
+| `test_phase1_concurrency.py` | real threads on separate connections (last slot, last event place, same device, same key, competing changes) and failure injection with full rollback |
+
+Method: identity, engine, events, appeals, pages and the review fixes were written
+test-first (each test seen failing first). The schema and migration were written before
+their tests, which confirm them. The concurrency tests were checked by a mutation probe:
+with deferred transactions and no overlap trigger they fail.
+
+Updated earlier tests (21): they posted the old self-declared identity forms, expected 4
+statuses / 5 resource types, or used 9-character form keys; one test of the old "ID
+squatting" defence now checks that squatting is impossible. Full traceability:
+`docs/PHASE1_REPORT.md`, section E.

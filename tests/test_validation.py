@@ -1,9 +1,16 @@
 import pytest
 
-from booking_system.validation import (ValidationError, from_minutes, parse_date,
-                                       parse_int, parse_time, to_minutes, validate_email,
-                                       validate_password, validate_reason,
-                                       validate_university_id)
+from booking_system.validation import (
+    ValidationError,
+    from_minutes,
+    parse_date,
+    parse_int,
+    parse_time,
+    to_minutes,
+    validate_email,
+    validate_password,
+    validate_reason,
+)
 
 
 @pytest.mark.parametrize("good", ["a@b.co", "First.Last@uni.ac.uk"])
@@ -15,13 +22,6 @@ def test_valid_emails_are_lowercased(good):
 def test_invalid_emails_rejected(bad):
     with pytest.raises(ValidationError):
         validate_email(bad)
-
-
-def test_university_id_must_be_seven_digits():
-    assert validate_university_id(" 1234567 ") == "1234567"
-    for bad in ["123456", "12345678", "u123456", ""]:
-        with pytest.raises(ValidationError):
-            validate_university_id(bad)
 
 
 def test_password_rules():

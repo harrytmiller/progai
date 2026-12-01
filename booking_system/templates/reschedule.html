@@ -7,10 +7,10 @@
   <h1>You're booked</h1>
   <p>We've emailed a confirmation to <strong>{{ booking.email }}</strong> with this page's
     link. It's how you check in, change or cancel this booking without an account, so keep it.</p>
-  <p class="token-link"><code id="manage-link">{{ request.url_root.rstrip('/') }}{{ url_for('public.manage_booking', token=booking.manage_token) }}</code>
+  <p class="token-link"><code id="manage-link">{{ site_url }}{{ url_for('public.manage_booking', token=booking.manage_token) }}</code>
     <button type="button" class="secondary small" data-copy="manage-link">Copy link</button></p>
   {% if registration_open() %}
-  <p class="muted small-text">Want all your bookings in one place? <a href="{{ url_for('auth.register') }}">Register</a> with the same email and University ID and this booking moves into your account.</p>
+  <p class="muted small-text">Want all your bookings in one place? <a href="{{ url_for('auth.register') }}">Register</a> with the same student number or staff ID and university email, and this booking moves into your account.</p>
   {% endif %}
 </div>
 {% else %}
@@ -18,12 +18,15 @@
 {% endif %}
 
 <dl class="booking-summary card">
-  <div><dt>Space</dt><dd>{{ booking.resource_name }}<br><span class="muted">{{ booking.resource_type }} · {{ booking.location }}</span></dd></div>
+  <div><dt>Space</dt><dd>{{ booking.resource_name }}<br><span class="muted">{{ kind_label(booking) }} · {{ booking.location }}</span></dd></div>
   <div><dt>When</dt><dd>{{ booking.booking_date|nice_date }}<br>{{ booking.start_time }}–{{ booking.end_time }}</dd></div>
   <div><dt>Booked by</dt><dd>{{ booking.full_name }}<br><span class="muted">{{ booking.university_id }}</span></dd></div>
   <div><dt>Reason</dt><dd>{{ booking.reason }}{% if booking.attendees > 1 %}<br><span class="muted">{{ booking.attendees }} people</span>{% endif %}</dd></div>
   <div><dt>Status</dt><dd><span class="badge status-{{ booking.status|lower }}">{{ booking.status }}</span></dd></div>
 </dl>
+{% if booking.status_id in (1, 6) %}
+<p class="small-text"><a href="{{ url_for('public.booking_calendar_by_token', token=booking.manage_token) }}">Download calendar file</a> · <a href="{{ google_calendar_url(booking) }}" target="_blank" rel="noopener">Add to Google Calendar</a></p>
+{% endif %}
 
 {% if can_check_in %}
 <form method="post" action="{{ url_for('public.guest_check_in', token=booking.manage_token) if guest else url_for('public.check_in', booking_id=booking.booking_id) }}" class="card">
@@ -35,9 +38,49 @@
 <p class="muted">Checked in at {{ booking.checked_in_at[11:16] }}.</p>
 {% endif %}
 
+{% if extend_url %}
+<p class="card">Need it for longer than the loan? <a href="{{ extend_url }}">Ask for an extension</a> before it is due back: an administrator decides and you're emailed the answer.</p>
+{% endif %}
+
+{% if appeal %}
+<section class="panel" aria-labelledby="appeal-h">
+  <h2 id="appeal-h">Your university record</h2>
+  <p><strong>{{ appeal.record.no_show_count }}</strong> no-show{{ 's' if appeal.record.no_show_count != 1 }} counted{% if appeal.status.restricted %}, and <strong>booking is suspended{% if appeal.status.until %} until {{ appeal.status.until|nice_date }}{% endif %}</strong>{% endif %}.</p>
+  {% if appeal.pending %}
+  <p>Your appeal sent on {{ appeal.pending.created_at[:10]|nice_date }} is waiting for a decision.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('public.guest_appeal', token=booking.manage_token) }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label><span>Had a good reason? Appeal <span class="hint">10–2000 characters; an administrator decides</span></span>
+      <textarea name="reason" required minlength="10" maxlength="2000" rows="3"></textarea></label>
+    <button class="secondary small" type="submit">Send appeal</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if editable %}
 <section aria-labelledby="move-h">
   <h2 id="move-h">Change date or time</h2>
+  {% if device %}
+  {% if booking.open_ended %}
+  <p class="card">This is an open-ended loan: return it to the desk when you're done.</p>
+  {% else %}
+  <p class="muted">Same unit, same reason. Collect and return on {{ collection_days or 'its collection days' }}, between {{ desk_hours[0] }} and {{ desk_hours[1] }}, within {{ loan_days }} days of collecting.</p>
+  <form method="post" class="card form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Collect on<input type="date" name="date" value="{{ booking.booking_date }}" min="{{ today.isoformat() }}"
+      {% if last_day %}max="{{ last_day.isoformat() }}"{% endif %} required></label>
+    <label>at<select name="start" required>
+      {% for s in collect_times %}<option value="{{ s }}" {% if s == booking.start_time %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      {% if booking.start_time not in collect_times %}<option value="{{ booking.start_time }}" selected>{{ booking.start_time }}</option>{% endif %}
+    </select></label>
+    <label>Return on<input type="date" name="return_date" value="{{ booking.end_date }}" min="{{ today.isoformat() }}" required></label>
+    <label>by<input type="time" name="return_time" value="{{ booking.end_time }}" min="{{ desk_hours[0] }}" max="{{ desk_hours[1] }}" step="900" required></label>
+    <div class="full actions"><button type="submit">Move loan</button></div>
+  </form>
+  {% endif %}
+  {% else %}
   <p class="muted">Same space, same reason. Only times when {{ booking.resource_name }} is free are offered.</p>
   <form method="get" class="inline-form" id="pick">
     <label>Date<input type="date" name="date" value="{{ day.isoformat() }}" min="{{ today.isoformat() }}"
@@ -65,6 +108,7 @@
   </form>
   {% else %}
   <p class="card">No times are available for that length on {{ day.strftime('%a %d %b') }}. Try another date or a shorter length.</p>
+  {% endif %}
   {% endif %}
 </section>
 

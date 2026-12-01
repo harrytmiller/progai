@@ -4,14 +4,17 @@ import base64
 
 import pytest
 
-from booking_system.repositories import BookingRepository, SettingsRepository, UserRepository
+from booking_system.repositories import (
+    BookingRepository,
+    SettingsRepository,
+    UserRepository,
+)
 from booking_system.security import totp, verify_totp
 
 from .conftest import PASSWORD, STRONG, THURSDAY, code_from_email, latest_email
 
-NEW = {"full_name": "New Person", "university_id": "3456789", "email": "new@uni.ac.uk",
-       "department_id": "1", "course": "MSc AI", "password": STRONG,
-       "confirm_password": STRONG, "privacy": "1"}
+NEW = {"role": "student", "institutional_id": "3456789", "email": "new@uni.ac.uk",
+       "password": STRONG, "confirm_password": STRONG, "privacy": "1"}
 
 
 def bad_login(client, email="alice@uni.ac.uk"):
@@ -108,7 +111,8 @@ def test_wrong_codes_are_limited(client, conn, data):
 
 
 def test_registering_an_existing_email_reveals_nothing(client, conn, data):
-    res = client.post("/register", data={**NEW, "email": "alice@uni.ac.uk"})
+    res = client.post("/register", data={**NEW, "email": "alice@uni.ac.uk",
+                                         "institutional_id": "1111111"})
     assert res.headers["Location"].endswith("/register/verify")        # same as a new email
     assert "already have an account" in latest_email(conn, "alice@uni.ac.uk")["body"]
     assert code_from_email(conn, "alice@uni.ac.uk") is None
@@ -116,8 +120,8 @@ def test_registering_an_existing_email_reveals_nothing(client, conn, data):
     assert UserRepository(conn).get_by_email("alice@uni.ac.uk")["full_name"] == "Alice Student"
 
 
-GUEST = {"full_name": "Gina Guest", "university_id": "7654321", "email": "gina@uni.ac.uk",
-         "department_id": "1", "course": "MSc AI", "privacy": "1"}
+GUEST = {"guest_role": "student", "guest_id": "7654321", "email": "gina@uni.ac.uk",
+         "privacy": "1"}
 
 
 def guest_book(client, resource_id, start="10:00", verify=True, **extra):
@@ -134,7 +138,8 @@ def guest_book(client, resource_id, start="10:00", verify=True, **extra):
 def test_guest_upgrade_needs_the_code_so_nobody_can_steal_a_guests_bookings(app, conn, data):
     guest_book(app.test_client(), data["room"])
     attacker = app.test_client()
-    attacker.post("/register", data={**NEW, **{k: GUEST[k] for k in ("email", "university_id")},
+    attacker.post("/register", data={**NEW, "email": GUEST["email"],
+                                     "institutional_id": GUEST["guest_id"],
                                      "full_name": "Attacker"})
     attacker.post("/register/verify", data={"code": "999999"})
     guest = UserRepository(conn).get_by_email("gina@uni.ac.uk")
@@ -143,8 +148,8 @@ def test_guest_upgrade_needs_the_code_so_nobody_can_steal_a_guests_bookings(app,
 
 def test_guest_who_registers_with_the_code_keeps_their_bookings(client, conn, data):
     guest_book(client, data["room"])
-    client.post("/register", data={**NEW, **GUEST, "password": STRONG,
-                                   "confirm_password": STRONG})
+    client.post("/register", data={**NEW, "email": GUEST["email"],
+                                   "institutional_id": GUEST["guest_id"]})
     client.post("/register/verify", data={"code": code_from_email(conn, "gina@uni.ac.uk")})
     user = UserRepository(conn).get_by_email("gina@uni.ac.uk")
     assert user["is_guest"] == 0
@@ -169,7 +174,8 @@ def test_returning_guest_must_confirm_their_email(app, conn, data):
     res = later.post("/book/verify", data={"code": code_from_email(conn, "gina@uni.ac.uk")})
     assert "/booking/" in res.headers["Location"]
     assert BookingRepository(conn).search()[1] == 2
-    assert UserRepository(conn).get_by_email("gina@uni.ac.uk")["full_name"] == "Gina Renamed"
+    # the name always comes from the university record, never from the form
+    assert UserRepository(conn).get_by_email("gina@uni.ac.uk")["full_name"] == "Gina Guest"
 
 
 def test_impersonating_a_guest_without_their_inbox_changes_nothing(app, conn, data):
@@ -182,7 +188,8 @@ def test_impersonating_a_guest_without_their_inbox_changes_nothing(app, conn, da
 
 
 def test_guest_using_a_registered_email_gets_the_same_response(client, conn, data):
-    res = guest_book(client, data["room"], verify=False, email="alice@uni.ac.uk")
+    res = guest_book(client, data["room"], verify=False, email="alice@uni.ac.uk",
+                     guest_id="1111111")
     assert res.headers["Location"].endswith("/book/verify")
     page = client.get("/book/verify").get_data(as_text=True)
     assert "An account already uses" not in page

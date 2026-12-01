@@ -11,16 +11,18 @@
   {% if not booking %}<input type="hidden" name="form_token" value="{{ form_token() }}">{% endif %}
   {% if not booking %}
   <label>University ID of person booking
-    <input name="university_id" value="{{ form.get('university_id', '') }}" required pattern="\d{7}" inputmode="numeric"></label>
+    <input name="university_id" value="{{ form.get('university_id', '') }}" required maxlength="20" autocapitalize="characters"></label>
   {% endif %}
   <label>Resource
     <select name="resource_id" required>
       {% for r in resources %}
       <option value="{{ r.resource_id }}" {% if form.get('resource_id')|string == r.resource_id|string %}selected{% endif %}>
-        {{ r.name }} ({{ r.resource_type }}, cap {{ r.capacity }}){% if not r.active %} – inactive{% endif %}</option>
+        {{ r.name }} ({{ kind_label(r) }}, cap {{ r.capacity }}){% if not r.active %} – inactive{% endif %}</option>
       {% endfor %}
     </select></label>
   <label>Date<input type="date" name="booking_date" value="{{ form.get('booking_date', '') }}" required></label>
+  <label><span>Return date <span class="hint">device loans over several days; blank = same day{% if form.get('end_date') == '9999-12-31' %}; <strong>31/12/9999 means open-ended</strong> (set a real date to end it){% endif %}</span></span>
+    <input type="date" name="end_date" value="{{ form.get('end_date') if form.get('end_date') and form.get('end_date') != form.get('booking_date') else '' }}"></label>
   <label>Start<input type="time" name="start_time" value="{{ form.get('start_time', '') }}" step="1800" required></label>
   <label>End<input type="time" name="end_time" value="{{ form.get('end_time', '') }}" step="1800" required></label>
   <label>People<input type="number" name="attendees" min="1" value="{{ form.get('attendees', 1) }}" required></label>
@@ -34,12 +36,44 @@
       {% for s in statuses %}<option value="{{ s.status_id }}" {% if form.get('status_id')|string == s.status_id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
     </select></label>
   {% endif %}
-  <p class="hint full">Admin bookings skip the fair-use limits (advance window, length, number of bookings, no-show pause) but still can't clash or fall outside opening hours. Completed and No-show can only be set once a booking has started. The person is notified of changes.</p>
+  <p class="hint full">Admin bookings skip the fair-use limits (advance window, length, number of bookings) but still follow the role rules and any restriction, and can't clash or fall outside opening hours. Completed and No-show can only be set once a booking has started; a cancellation is final; a finished booking can only be given its outcome. The person is notified of changes.</p>
   <div class="full actions">
     <button type="submit">{% if booking %}Save changes{% else %}Create booking{% endif %}</button>
     <a href="{{ url_for('admin.bookings') }}">Back</a>
   </div>
 </form>
+
+{% if booking and booking.booking_type in ('device_loan', 'computer_request') %}
+<section class="panel" aria-labelledby="dev-h">
+  <h2 id="dev-h">Device</h2>
+  <dl class="booking-summary">
+    <div><dt>Due back</dt><dd>{{ (booking.expected_return_at or '—')|replace('T', ' ') }}</dd></div>
+    <div><dt>Collected</dt><dd>{{ (booking.collected_at or 'Not yet')|replace('T', ' ') }}</dd></div>
+    {% if booking.actual_return_at %}<div><dt>Returned</dt><dd>{{ booking.actual_return_at|replace('T', ' ') }} ({{ booking.days_late or 0 }} day(s) late)</dd></div>{% endif %}
+    {% if booking.hold_until %}<div><dt>Held until</dt><dd>{{ booking.hold_until|replace('T', ' ') }}</dd></div>{% endif %}
+    {% if booking.released_at %}<div><dt>Released</dt><dd>{{ booking.released_at|replace('T', ' ') }}: {{ booking.release_reason }}</dd></div>{% endif %}
+  </dl>
+  {% if booking.status_id == 1 %}
+  <div class="grid2">
+    <form method="post" action="{{ url_for('admin.hold_booking', booking_id=booking.booking_id) }}" class="stack" data-confirm="Keep this device for the person? The automatic release waits until the hold ends.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <h3>Hold device</h3>
+      <label>Keep it for this many days from now<input type="number" name="days" min="1" max="30" value="1" required></label>
+      <label>Reason<input name="reason" maxlength="200" required placeholder="e.g. Student is ill"></label>
+      <p class="hint">The hold ends that many days from now at the same time; it is refused if it would run into someone else's booking.</p>
+      <button class="secondary small" type="submit">Hold device</button>
+    </form>
+    <form method="post" action="{{ url_for('admin.release_booking', booking_id=booking.booking_id) }}" class="stack" data-confirm="Release this device booking now?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <h3>Release device</h3>
+      <label>Reason<input name="reason" maxlength="200" required placeholder="e.g. Lens broken / not collected"></label>
+      <label class="check"><input type="checkbox" name="counts_as_no_show" value="1"> The person didn't collect it (counts as a no-show)</label>
+      <button class="danger small" type="submit">Release device</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if booking %}
 <section aria-labelledby="hist-h">

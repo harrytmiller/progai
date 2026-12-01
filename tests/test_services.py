@@ -41,8 +41,8 @@ def test_cancelled_booking_frees_the_slot(service, data, make_request):
 def test_person_cannot_be_in_two_places_at_once(service, data, make_request):
     service.create(data["alice"], make_request(data["room"]))
     with pytest.raises(BookingError) as err:
-        service.create(data["alice"], make_request(data["lab"], start="10:30", end="11:30"))
-    assert "another booking" in str(err.value)
+        service.create(data["alice"], make_request(data["room2"], start="10:30", end="11:30"))
+    assert "already has a booking" in str(err.value)
 
 
 def test_outside_opening_hours(service, data, make_request):
@@ -61,7 +61,7 @@ def test_resource_closure(service, data, make_request):
     p = problems(service, data["alice"], make_request(data["room"]))
     assert any("Maintenance" in x for x in p)
     # other resources are unaffected
-    assert not problems(service, data["alice"], make_request(data["lab"]))
+    assert not problems(service, data["alice"], make_request(data["room2"]))
 
 
 def test_capacity(service, data, make_request):
@@ -163,7 +163,7 @@ def test_reactivating_a_cancelled_booking_checks_for_clash(service, data, make_r
 def test_find_available_excludes_booked_and_small_resources(service, data, make_request):
     service.create(data["alice"], make_request(data["room"]))
     free = service.find_available(THURSDAY, "10:00", "11:00")
-    assert {r["name"] for r in free} == {"Lab 1", "GPU 1"}
+    assert {r["name"] for r in free} == {"Lab 1", "GPU 1", "Study Room 2"}
     free = service.find_available(THURSDAY, "10:00", "11:00", min_capacity=5)
     assert {r["name"] for r in free} == {"Lab 1"}
     assert service.find_available(SUNDAY, "10:00", "11:00") == []
@@ -185,5 +185,5 @@ def test_reschedule_options_skip_clashes_and_keep_own_slot(service, data, make_r
     assert "10:00" in options                 # its own slot is still valid
     assert "11:30" not in options and "12:00" not in options and "12:30" not in options
     assert "11:00" in options and "13:00" in options
-    assert options[-1] == "20:00"             # last hour before 21:00 close
+    assert options[-1] == "19:00"             # the room's last slot ends at 20:00
     assert service.reschedule_options(booking, SUNDAY, 60) == []

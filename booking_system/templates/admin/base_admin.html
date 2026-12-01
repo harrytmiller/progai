@@ -4,13 +4,20 @@
 {% block content %}
 <nav class="tabs" aria-label="Admin">
   {% set ep = request.endpoint %}
+  {% set kind = (request.view_args or {}).get('kind') or request.args.get('kind') %}
+  <a href="{{ url_for('admin.dashboard') }}" {% if ep == 'admin.dashboard' %}aria-current="page"{% endif %}>Overview</a>
   <a href="{{ url_for('admin.bookings') }}" {% if 'booking' in ep %}aria-current="page"{% endif %}>Bookings</a>
-  <a href="{{ url_for('admin.resources') }}" {% if 'resource' in ep %}aria-current="page"{% endif %}>Resources</a>
+  <a href="{{ url_for('admin.requests_page') }}" {% if ep in ('admin.requests_page', 'admin.appeals', 'admin.decide_appeal', 'admin.decide_extension') %}aria-current="page"{% endif %}>Requests &amp; appeals{% set waiting = pending_requests_count() %}{% if waiting %} <span class="badge">{{ waiting }}</span>{% endif %}</a>
+  <a href="{{ url_for('admin.loans') }}" {% if 'loan' in ep or ep in ('admin.checkout', 'admin.approve_request', 'admin.reject_request') %}aria-current="page"{% endif %}>Loans</a>
+  <a href="{{ url_for('admin.records', kind='student') }}" {% if 'record' in ep and kind != 'staff' and ep != 'admin.user_record' %}aria-current="page"{% endif %}>Student records</a>
+  <a href="{{ url_for('admin.records', kind='staff') }}" {% if 'record' in ep and kind == 'staff' %}aria-current="page"{% endif %}>Staff records</a>
+  <a href="{{ url_for('admin.resources') }}" {% if 'resource' in ep %}aria-current="page"{% endif %}>Manage resources</a>
   <a href="{{ url_for('admin.availability') }}" {% if 'availability' in ep or 'closure' in ep %}aria-current="page"{% endif %}>Availability</a>
-  <a href="{{ url_for('admin.users') }}" {% if 'user' in ep or 'role' in ep or 'no_shows' in ep %}aria-current="page"{% endif %}>Users</a>
+  <a href="{{ url_for('admin.users') }}" {% if ep in ('admin.users', 'admin.user_record') or 'role' in ep or 'no_shows' in ep %}aria-current="page"{% endif %}>Accounts</a>
   <a href="{{ url_for('admin.analytics') }}" {% if 'analytics' in ep %}aria-current="page"{% endif %}>Analytics</a>
   <a href="{{ url_for('admin.settings') }}" {% if ep == 'admin.settings' %}aria-current="page"{% endif %}>Settings</a>
-  <a href="{{ url_for('admin.activity') }}" {% if ep == 'admin.activity' %}aria-current="page"{% endif %}>Activity</a>
+  <a href="{{ url_for('admin.activity') }}" {% if ep == 'admin.activity' %}aria-current="page"{% endif %}>Audit log</a>
+  <a href="{{ url_for('admin.scheduled_checks') }}" {% if ep == 'admin.scheduled_checks' %}aria-current="page"{% endif %}>Scheduled checks</a>
   <a href="{{ url_for('admin.outbox') }}" {% if ep == 'admin.outbox' %}aria-current="page"{% endif %}>Outbox</a>
 </nav>
 {% block admin %}{% endblock %}

@@ -6,6 +6,7 @@
   {% set ep = request.endpoint %}
   <a href="{{ url_for('staff.index') }}" {% if ep == 'staff.index' %}aria-current="page"{% endif %}>Today's bookings</a>
   <a href="{{ url_for('staff.recurring') }}" {% if ep == 'staff.recurring' %}aria-current="page"{% endif %}>Recurring booking</a>
+  <a href="{{ url_for('staff.events') }}" {% if ep == 'staff.events' %}aria-current="page"{% endif %}>Events</a>
   <a href="{{ url_for('staff.analytics') }}" {% if 'analytics' in ep %}aria-current="page"{% endif %}>Analytics</a>
 </nav>
 {% block staff %}{% endblock %}

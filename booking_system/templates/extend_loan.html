@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Keep a device longer · Campus Resource Booking{% endblock %}
+{% block main_class %}page narrow{% endblock %}
+{% block content %}
+<h1>Keep {{ booking.resource_name }} longer</h1>
+<dl class="booking-summary card">
+  <div><dt>Loan</dt><dd>#{{ booking.booking_id }} · {{ kind_label(booking) }} #{{ booking.device_number }}</dd></div>
+  <div><dt>Collected / collect</dt><dd>{{ booking.booking_date|nice_date }} {{ booking.start_time }}</dd></div>
+  <div><dt>Due back now</dt><dd>{% if booking.open_ended %}Open-ended{% else %}{{ booking.expected_return_at|replace('T', ' ') }}{% endif %}</dd></div>
+  <div><dt>Status</dt><dd>{{ booking.status }}</dd></div>
+</dl>
+{% set pending = history|selectattr('status', 'equalto', 'pending')|list %}
+{% if pending %}
+<p class="card">Your request sent {{ pending[0].created_at|local_time }} is waiting for a decision.</p>
+{% elif booking.open_ended %}
+<p class="card">This loan is already open-ended.</p>
+{% else %}
+<form method="post" class="card stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="muted">A loan is up to {{ loan_days }} days. Ask here for longer: an administrator approves or declines it, and you're told by email. Until then, return it at the current time. Returns are taken on {{ collection_days or 'the collection days' }}, {{ desk_hours[0] }}–{{ desk_hours[1] }}.</p>
+  <fieldset class="choice">
+    <legend>How long do you need it?</legend>
+    <label class="check"><input type="radio" name="kind" value="until" {% if form.get('kind', 'until') == 'until' %}checked{% endif %} required> Until a new return date and time</label>
+    <label class="check"><input type="radio" name="kind" value="open_ended" {% if form.get('kind') == 'open_ended' %}checked{% endif %}> No fixed end (open-ended)</label>
+  </fieldset>
+  <div class="form-grid">
+    <label>New return date <span class="hint">for a new return time</span><input type="date" name="until_date" value="{{ form.get('until_date', '') }}" min="{{ booking.end_date }}"></label>
+    <label>Return time<input type="time" name="until_time" value="{{ form.get('until_time', booking.end_time) }}" min="{{ desk_hours[0] }}" max="{{ desk_hours[1] }}" step="900"></label>
+  </div>
+  <label><span>What will end the loan? <span class="hint">open-ended only, e.g. "when my dissertation is handed in on 1 May"</span></span>
+    <input name="end_condition" maxlength="500" value="{{ form.get('end_condition', '') }}"></label>
+  <label><span>Why do you need it for longer? <span class="hint">10–1000 characters</span></span>
+    <textarea name="reason" required minlength="10" maxlength="1000" rows="4">{{ form.get('reason', '') }}</textarea></label>
+  <button type="submit" data-busy-text="Sending…">Ask for an extension</button>
+</form>
+{% endif %}
+{% if history %}
+<section aria-labelledby="hist-h"><h2 id="hist-h">Earlier requests</h2>
+<ul>{% for x in history %}<li>{{ x.created_at|local_time }}: {% if x.kind == 'open_ended' %}open-ended{% else %}until {{ x.requested_until|replace('T', ' ') }}{% endif %} – <strong>{{ x.status }}</strong>{% if x.admin_notes %} ({{ x.admin_notes }}){% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+<p><a href="{{ back_url }}">{{ 'Back to your account' if current_user else 'Back to your booking' }}</a></p>
+{% endblock %}

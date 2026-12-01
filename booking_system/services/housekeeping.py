@@ -5,11 +5,17 @@ every 5 minutes). The web app also runs it at most every few minutes from an
 ordinary request, so the prototype works without a scheduler. It is safe to
 run as often as you like: every step only changes rows that still need it.
 
-1. Attendance: a confirmed booking with no check-in by start + grace minutes
-   becomes a No-show (and the person is told); a checked-in booking that has
-   ended becomes Completed. If check-in is switched off, ended bookings are
-   simply Completed.
-2. Reminders: one reminder per booking, `reminder_hours` before it starts.
+1. Attendance (rooms, labs, classrooms): a confirmed booking with no check-in
+   by start + grace minutes becomes a No-show (one penalty; the no-show rule);
+   a checked-in booking that has ended becomes Completed. If check-in is
+   switched off, ended bookings are simply Completed.
+   Devices instead: a collection reminder 24 h after the start, released as a
+   no-show at 48 h (or when an admin's hold ends); return reminders the day
+   before the due date and each day it is overdue. Pending computer requests
+   are released unanswered only if `computer_request_auto_release` is on.
+2. Reminders: one per booking, and one per event place, `reminder_hours`
+   before it starts (only for what is still to come: a missed run never sends
+   reminders for the past).
 3. Waiting list: entries whose time has passed expire.
 4. Data retention: people with no bookings or logins for `retention_days`
    are anonymised; their (anonymous) booking history is kept for statistics.
@@ -20,18 +26,27 @@ run as often as you like: every step only changes rows that still need it.
 import logging
 from datetime import datetime, timedelta
 
-from ..db import Status, transaction
-from ..repositories import (EmailRepository, FormTokenRepository, LoginAttemptRepository,
-                            NotificationRepository, SettingsRepository, UserRepository,
-                            VerificationCodeRepository)
+from ..db import transaction
+from ..permissions import admin_emails
+from ..repositories import (
+    EmailRepository,
+    FormTokenRepository,
+    LoginAttemptRepository,
+    NotificationRepository,
+    SettingsRepository,
+    UserRepository,
+    VerificationCodeRepository,
+)
+from ..timeutil import institution_now
 from .accounts import AccountService
-from .booking import BookingService, _ends_at, _starts_at, short_slot
+from .booking import BookingService
+from .common import DEVICE_TYPES, _ends_at, _starts_at, short_slot
 
 log = logging.getLogger("booking.housekeeping")
 
 
 class Housekeeping:
-    def __init__(self, conn, clock=datetime.now, base_url=""):
+    def __init__(self, conn, clock=institution_now, base_url=""):
         self.conn = conn
         self.clock = clock
         self.service = BookingService(conn, clock, base_url)
@@ -46,36 +61,63 @@ class Housekeeping:
         with transaction(self.conn):
             required = self.settings.get_bool("checkin_required")
             grace = timedelta(minutes=self.settings.get_int("checkin_grace_minutes", 15))
-            for b in bookings.confirmed_started_before(today, time_now):
+            # Every status change goes through the BookingService state machine,
+            # which also audits it and keeps the directory's no-show count in step.
+            summary["released"] = self.service.release_expired_holds()
+            summary["suspensions_ended"] = self.service.lift_expired_restrictions()
+            summary["requests_expired"] = self.service.expire_requests()
+            started = bookings.confirmed_started_before(today, time_now)
+            summary["bookings_evaluated"] = len(started)
+            for b in started:
+                if b["booking_type"] in DEVICE_TYPES:
+                    continue                   # collection_checks / return_checks below
                 ended = _ends_at(b) <= now
                 if b["checked_in_at"] or not required:
                     if ended:
-                        bookings.update(b["booking_id"], status_id=Status.COMPLETED)
-                        self.service.events.add(b["booking_id"], None, "status_changed",
-                                                "Confirmed -> Completed")
+                        self.service.complete(b)
                         summary["completed"] += 1
                 elif _starts_at(b) + grace < now:      # check-in is allowed until then
-                    self.service._record_no_show(b, None)
+                    self.service.record_no_show(b, reason="did not check in")
                     summary["no_shows"] += 1
+            summary.update(self.service.collection_checks())
+            summary.update(self.service.return_checks())
 
             until = now + timedelta(hours=self.settings.get_int("reminder_hours", 24))
             for b in bookings.due_reminders(today, time_now, until.date().isoformat(),
                                             until.strftime("%H:%M")):
+                arrive = ("Collect it from the desk at the start" if b["booking_type"]
+                          in DEVICE_TYPES else "Check in when you arrive")
                 self.service.notifier.notify(
                     b["user_id"], f"Reminder: {b['resource_name']} {short_slot(b)}",
                     f"This is a reminder of your booking #{b['booking_id']}: "
                     f"{b['resource_name']} ({b['location'] or 'location TBC'}), "
-                    f"{short_slot(b)}. Check in when you arrive, or cancel it if you no longer "
-                    "need it so someone else can use the space.",
-                    self.service._manage_link(b))
-                bookings.update(b["booking_id"], reminder_sent_at=now.isoformat(timespec="minutes"))
+                    f"{short_slot(b)}. {arrive}, or cancel it if you no longer "
+                    "need it so someone else can use it.",
+                    self.service.manage_link(b), kind="reminder",
+                    booking_id=b["booking_id"])
+                self.service.mark_reminded(b["booking_id"])
                 summary["reminders"] += 1
+            for e in bookings.events_starting(now.isoformat(timespec="minutes"),
+                                              until.isoformat(timespec="minutes")):
+                for a in self.service.attendees.for_event(e["booking_id"]):
+                    if a["status"] == "confirmed" and self.service.notifier.notify(
+                            a["user_id"], f"Reminder: {e['event_title'] or 'event'} "
+                            f"{short_slot(e)}",
+                            f"This is a reminder of your place at "
+                            f"{e['event_title'] or 'the event'} in {e['resource_name']} "
+                            f"({e['location'] or 'location TBC'}), {short_slot(e)}. Give up "
+                            "your place on the Events page if you can't come.", "/events",
+                            kind="reminder",
+                            dedup_key=f"event_reminder:{a['attendee_id']}:{e['sequence']}",
+                            booking_id=e["booking_id"]):
+                        summary["reminders"] += 1
 
             summary["waitlist_expired"] = self.service.waitlist.expire_before(today, time_now)
 
             cutoff = (now.date() - timedelta(days=self.settings.get_int("retention_days", 730)))
             accounts = AccountService(self.conn, self.clock)
-            for row in UserRepository(self.conn).inactive_since(cutoff.isoformat()):
+            for row in UserRepository(self.conn).inactive_since(cutoff.isoformat(),
+                                                                admin_emails()):
                 accounts.anonymise(row["user_id"], actor_id=None)
                 summary["anonymised"] += 1
 
@@ -89,6 +131,10 @@ class Housekeeping:
                 (now - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"))
             summary["purged"] += NotificationRepository(self.conn).delete_read_before(
                 (now - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"))
+            # the record of scheduled runs (one every few minutes) is kept for 90 days
+            summary["purged"] += self.conn.execute(
+                "DELETE FROM scheduler_runs WHERE status != 'running' AND started_at <"
+                " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-90 days')").rowcount
             self.settings.set("last_housekeeping", now.isoformat(timespec="seconds"))
         if any(summary.values()):
             log.info("Housekeeping: %s", summary)

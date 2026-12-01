@@ -28,3 +28,15 @@ best evidence for LO4 and LO5.
 ## What we changed or rejected
 
 *List concrete examples. Examiners look for critical evaluation, not acceptance.*
+
+### Phase 1 (26 Nov 2026)
+
+| Date | Tool | Task | What the group did with the output |
+|---|---|---|---|
+| 25-26 Nov 2026 | Claude (Anthropic) | Implemented the group's Phase 1 specification (directory-verified identity, schema v4 and migration, Argon2id, central booking engine, events, device loans, appeals, tests, `docs/PHASE1_REPORT.md`) | *e.g. we checked the deviations listed in section H of the report and decided …; we tested … ourselves* |
+
+### Phases 2-4 (26 Nov 2026)
+
+| Date | Tool | Task | What the group did with the output |
+|---|---|---|---|
+| 26 Nov 2026 | Claude (Anthropic) | Implemented the group's Phases 2-4 directive (schema v5, role matrix, device lifecycle, three-strike and appeals, admin suite, safe closures, analytics, home and legal pages, notifications, calendar files, scheduler, audit and the docs in `docs/IMPLEMENTATION_REPORT.md`) | *e.g. we checked the decisions in the report's "Major decisions" section and decided …; the privacy policy and terms are drafts we must take to … for approval* |

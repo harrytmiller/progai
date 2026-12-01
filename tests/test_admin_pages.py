@@ -1,8 +1,13 @@
 """Admin and staff pages end to end: resources, hours, settings, users, staff tools."""
 
 from booking_system.db import Status
-from booking_system.repositories import (AvailabilityRepository, BookingRepository,
-                                         ResourceRepository, SettingsRepository, UserRepository)
+from booking_system.repositories import (
+    AvailabilityRepository,
+    BookingRepository,
+    ResourceRepository,
+    SettingsRepository,
+    UserRepository,
+)
 
 from .conftest import THURSDAY, TODAY
 
@@ -30,15 +35,15 @@ def test_resource_without_history_can_be_deleted(client, login, conn, data):
 
 def test_resource_hours_validation_and_reset(client, login, conn, data):
     login("admin@uni.ac.uk")
-    res = client.post(f"/admin/resources/{data['lab']}/hours", follow_redirects=True,
+    res = client.post(f"/admin/resources/{data['gpu']}/hours", follow_redirects=True,
                       data={"custom_2": "1", "open_2": "16:00", "close_2": "10:00"})
     assert "closing time must be after opening" in res.get_data(as_text=True)
-    client.post(f"/admin/resources/{data['lab']}/hours",
+    client.post(f"/admin/resources/{data['gpu']}/hours",
                 data={"custom_2": "1", "open_2": "10:00", "close_2": "16:00"})
-    assert AvailabilityRepository(conn).resource_hours_for(data["lab"], 2) is not None
-    client.post(f"/admin/resources/{data['lab']}/hours", data={})        # back to campus hours
-    assert AvailabilityRepository(conn).resource_hours_for(data["lab"], 2) is None
-    assert "Own hours" in client.get(f"/admin/resources/{data['lab']}").get_data(as_text=True)
+    assert AvailabilityRepository(conn).resource_hours_for(data["gpu"], 2) is not None
+    client.post(f"/admin/resources/{data['gpu']}/hours", data={})        # back to campus hours
+    assert AvailabilityRepository(conn).resource_hours_for(data["gpu"], 2) is None
+    assert "Own hours" in client.get(f"/admin/resources/{data['gpu']}").get_data(as_text=True)
 
 
 def test_campus_opening_hours(client, login, conn, data):
@@ -58,16 +63,20 @@ def test_closure_removal(client, login, conn, data):
     cid = AvailabilityRepository(conn).add_closure("2026-12-01", "x")
     login("admin@uni.ac.uk")
     client.post(f"/admin/availability/closures/{cid}/delete")
-    assert AvailabilityRepository(conn).get_closure(cid) is None
+    assert conn.execute("SELECT 1 FROM closures WHERE closure_id = ?", (cid,)).fetchone() is None
 
 
 def test_settings_page_saves_and_validates(client, login, conn, data):
     login("admin@uni.ac.uk")
-    assert "No-shows that pause booking" in client.get("/admin/settings").get_data(as_text=True)
+    html = client.get("/admin/settings").get_data(as_text=True)
+    assert "suspend booking for this many days" in html and "study-room minutes a week" in html
     client.post("/admin/settings", data={"registration_enabled": "1", "checkin_required": "1",
-                                         "max_no_shows": "5", "staff_max_advance_days": "60"})
+                                         "no_show_ban_days": "21", "staff_max_advance_days": "60",
+                                         "study_room_weekly_minutes": "480"})
     settings = SettingsRepository(conn)
-    assert settings.get_int("max_no_shows") == 5 and settings.get_int("staff_max_advance_days") == 60
+    assert settings.get_int("no_show_ban_days") == 21
+    assert settings.get_int("staff_max_advance_days") == 60
+    assert settings.get_int("study_room_weekly_minutes") == 480
     res = client.post("/admin/settings", follow_redirects=True,
                       data={"max_duration_minutes": "45"})
     assert "multiple of 30" in res.get_data(as_text=True)
@@ -98,17 +107,17 @@ def test_suspension_must_be_in_the_future(client, login, conn, data):
 
 def test_admin_new_booking_unknown_person_and_double_submit(client, login, conn, data):
     login("admin@uni.ac.uk")
-    form = {"university_id": "1234560", "resource_id": data["lab"], "booking_date": "2026-11-19",
+    form = {"university_id": "1234560", "resource_id": data["room"], "booking_date": "2026-11-19",
             "start_time": "09:00", "end_time": "10:00", "reason": "Other", "attendees": 1}
     assert "No user" in client.post("/admin/bookings/new", data=form).get_data(as_text=True)
-    form = {**form, "university_id": "1111111", "form_token": "admin-tok"}
+    form = {**form, "university_id": "1111111", "form_token": "admin-token-000000001"}
     client.post("/admin/bookings/new", data=form)
     client.post("/admin/bookings/new", data=form)
     assert BookingRepository(conn).search()[1] == 1
 
 
 def test_admin_cancel_with_reason_and_series_cancel(client, login, conn, data, service):
-    result = service.create_series(data["staff"], data["room"], THURSDAY, "10:00", "11:00",
+    result = service.create_series(data["staff"], data["lab"], THURSDAY, "10:00", "11:00",
                                    occurrences=3, interval_weeks=1, reason="Teaching or workshop",
                                    attendees=1, actor_id=data["staff"])
     login("admin@uni.ac.uk")
@@ -158,22 +167,22 @@ def test_staff_without_department_sees_a_message(client, login, conn, data):
 
 def test_staff_recurring_rules(client, login, conn, data):
     login("staff@uni.ac.uk")
-    form = {"resource_id": data["room"], "first_date": THURSDAY.isoformat(),
+    form = {"resource_id": data["lab"], "first_date": THURSDAY.isoformat(),
             "start_time": "10:00", "end_time": "11:00", "occurrences": 2, "interval_weeks": 1,
             "reason": "Teaching or workshop", "attendees": 1}
     res = client.post("/staff/recurring", data={**form, "university_id": "1111111"})
     assert "Only admins" in res.get_data(as_text=True)
     page = client.get("/staff/recurring").get_data(as_text=True)
     assert "For someone else" not in page
-    client.post("/staff/recurring", data={**form, "form_token": "s-tok"})
-    client.post("/staff/recurring", data={**form, "form_token": "s-tok"})
+    client.post("/staff/recurring", data={**form, "form_token": "staff-token-000000001"})
+    client.post("/staff/recurring", data={**form, "form_token": "staff-token-000000001"})
     assert BookingRepository(conn).search(user_id=data["staff"])[1] == 2
 
 
 def test_admin_books_a_series_for_someone_else(client, login, conn, data):
     login("admin@uni.ac.uk")
     client.post("/staff/recurring", data={
-        "university_id": "1111111", "resource_id": data["lab"],
+        "university_id": "1111111", "resource_id": data["room"],
         "first_date": THURSDAY.isoformat(), "start_time": "10:00", "end_time": "11:00",
         "occurrences": 2, "interval_weeks": 2, "reason": "Teaching or workshop", "attendees": 1})
     rows, total = BookingRepository(conn).search(user_id=data["alice"], order="oldest")

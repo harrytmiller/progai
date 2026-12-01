@@ -9,9 +9,14 @@ import pytest
 from booking_system import create_app
 from booking_system.repositories import UserRepository
 from booking_system.services import BookingRequest
-from booking_system.validation import (ValidationError, end_time_from, parse_bool,
-                                       parse_choice, parse_optional_date, parse_optional_int,
-                                       safe_csv_cell)
+from booking_system.validation import (
+    ValidationError,
+    parse_bool,
+    parse_choice,
+    parse_optional_date,
+    parse_optional_int,
+    safe_csv_cell,
+)
 
 from .conftest import NOW, PW_HASH, THURSDAY
 
@@ -34,14 +39,6 @@ def test_booking_request_rejects_unknown_reason_and_zero_people():
         BookingRequest(1, THURSDAY, "10:00", "11:00", "Party")
     with pytest.raises(ValidationError):
         BookingRequest(1, THURSDAY, "10:00", "11:00", "Individual study", attendees=0)
-
-
-def test_end_time_from_refuses_to_run_past_midnight():
-    assert end_time_from("23:00", 60) == "24:00"
-    with pytest.raises(ValidationError):
-        end_time_from("23:00", 90)
-    with pytest.raises(ValidationError):
-        end_time_from("10:00", 6600)
 
 
 def test_optional_parsers():
@@ -76,7 +73,7 @@ def test_staff_huge_duration_is_refused_not_a_crash(client, login, data, conn):
                                          "reason": "Individual study", "attendees": 1},
                           follow_redirects=True)
         assert res.status_code == 200
-        assert "past midnight" in res.get_data(as_text=True)
+        assert "at most 24 hours" in res.get_data(as_text=True)
     assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
 
 

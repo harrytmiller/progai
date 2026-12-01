@@ -1,0 +1,143 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Requests and appeals</h1>
+<p class="muted">Everything waiting for a decision. Each person is told the outcome by email, and every decision is in the audit log.</p>
+{% set back = url_for('admin.requests_page') %}
+
+<section aria-labelledby="study-h">
+  <h2 id="study-h">Extra study-room appointments ({{ study|length }})</h2>
+  <p class="muted small-text">Students can book study rooms for {{ limits.day // 60 }} hours a day and {{ limits.week // 60 }} hours a week. These are requests for more; the room is held while you decide.</p>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>When</th><th>Room</th><th>Student</th><th>Already that day / week</th><th>Why</th><th><span class="sr">Decide</span></th></tr></thead>
+    <tbody>
+    {% for row in study %}{% set b = row.b %}
+    <tr><td>#{{ b.booking_id }}</td><td>{{ b.booking_date|nice_date }}<br>{{ b.start_time }}–{{ b.end_time }}</td>
+      <td>{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }}</span></td>
+      <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+      <td>{{ row.day // 60 }}h {{ '%02d'|format(row.day % 60) }}m / {{ row.week // 60 }}h {{ '%02d'|format(row.week % 60) }}m</td>
+      <td>{{ b.request_note }}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <button class="small" type="submit">Approve</button></form>
+        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <input name="reason" maxlength="200" required placeholder="Reason (told to the student)" aria-label="Reason for declining #{{ b.booking_id }}">
+          <button class="secondary small" type="submit">Decline</button></form>
+      </td></tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="dev-h">
+  <h2 id="dev-h">More devices for staff ({{ devices|length }})</h2>
+  <p class="muted small-text">Staff can have {{ device_limit }} devices at a time (students one, with no requests). These are requests for one more; the unit is held while you decide.</p>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Collect / return</th><th>Device</th><th>Requested by</th><th>Already has then</th><th>Why</th><th><span class="sr">Decide</span></th></tr></thead>
+    <tbody>
+    {% for row in devices %}{% set b = row.b %}
+    <tr><td>#{{ b.booking_id }}</td><td>{{ b.booking_date|nice_date }} {{ b.start_time }}<br>{{ b.end_date|nice_date }} {{ b.end_time }}</td>
+      <td>{{ b.resource_name }} <span class="muted">#{{ b.device_number }}</span></td>
+      <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+      <td>{{ row.held|length }}{% for h in row.held[:4] %}<br><span class="muted">{{ h.resource_name }} (#{{ h.booking_id }})</span>{% endfor %}</td>
+      <td>{{ b.request_note }}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <button class="small" type="submit">Approve</button></form>
+        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <input name="reason" maxlength="200" required placeholder="Reason (told to the person)" aria-label="Reason for declining #{{ b.booking_id }}">
+          <button class="secondary small" type="submit">Decline</button></form>
+      </td></tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="comp-h">
+  <h2 id="comp-h">Computer requests ({{ computers|length }})</h2>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Collect / return</th><th>Computer</th><th>Requested by</th><th>Waiting since</th><th><span class="sr">Decide</span></th></tr></thead>
+    <tbody>
+    {% for b in computers %}
+    <tr><td>#{{ b.booking_id }}</td><td>{{ b.booking_date|nice_date }} {{ b.start_time }}<br>{{ b.end_date|nice_date }} {{ b.end_time }}</td>
+      <td>{{ b.resource_name }} <span class="muted">#{{ b.device_number }}</span></td>
+      <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span>{% if b.request_note %}<br><span class="muted">Over the device limit: {{ b.request_note }}</span>{% endif %}</td>
+      <td>{{ b.created_at|local_time }}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <button class="small" type="submit">Approve</button></form>
+        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <input name="reason" maxlength="200" required placeholder="Reason (told to the person)" aria-label="Reason for declining #{{ b.booking_id }}">
+          <button class="secondary small" type="submit">Decline</button></form>
+      </td></tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Nothing waiting.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="ext-h">
+  <h2 id="ext-h">Device loan extensions ({{ extensions|length }})</h2>
+  <p class="muted small-text">Approving moves the loan's return time (or makes it open-ended). It is refused if someone else has booked the unit in the extra time: move their booking to another unit from <a href="{{ url_for('admin.loans') }}">Loans</a> first.</p>
+  <table class="data">
+    <thead><tr><th>#</th><th>Loan</th><th>Borrower</th><th>Due back now</th><th>Asked for</th><th>Why</th><th><span class="sr">Decide</span></th></tr></thead>
+    <tbody>
+    {% for row in extensions %}{% set x, b = row.x, row.b %}
+    <tr><td>{{ x.extension_id }}</td>
+      <td><a href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">#{{ b.booking_id }}</a> {{ b.resource_name }}<br><span class="muted">{{ b.status }}</span></td>
+      <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+      <td>{{ x.previous_until|replace('T', ' ') }}</td>
+      <td>{% if x.kind == 'open_ended' %}<strong>Open-ended</strong><br><span class="muted">Ends when: {{ x.end_condition }}</span>{% else %}Until {{ x.requested_until|replace('T', ' ') }}{% endif %}</td>
+      <td>{{ x.reason }}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('admin.decide_extension', extension_id=x.extension_id) }}" class="stack">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <input name="notes" maxlength="1000" placeholder="Note to the person (needed to decline)" aria-label="Note for extension {{ x.extension_id }}">
+          <span><button class="small" type="submit" name="decision" value="approve">Approve</button>
+          <button class="secondary small" type="submit" name="decision" value="reject">Decline</button></span>
+        </form>
+      </td></tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="appeals-h">
+  <h2 id="appeals-h">No-show appeals ({{ appeals|length }})</h2>
+  <p class="muted small-text">Approving forgives every counted no-show and lifts the suspension. Rejecting needs a note. <a href="{{ url_for('admin.appeals') }}">All appeals, with decided ones</a>.</p>
+  <table class="data">
+    <thead><tr><th>#</th><th>Sent</th><th>Person</th><th>Now</th><th>Reason</th><th><span class="sr">Decide</span></th></tr></thead>
+    <tbody>
+    {% for a in appeals %}
+    <tr><td>{{ a.appeal_id }}</td><td>{{ a.created_at|local_time }}</td>
+      <td><a href="{{ url_for('admin.record_detail', kind=a.applicant_role, key=a.institutional_id) }}">{{ a.applicant_name or a.institutional_id }}</a><br>
+        <span class="muted">{{ a.applicant_role }} {{ a.institutional_id }}</span></td>
+      <td>{{ a.current_no_shows or 0 }} no-show{{ '' if a.current_no_shows == 1 else 's' }}{% if a.is_restricted %}<br><span class="badge status-no-show">Suspended</span>{% endif %}</td>
+      <td>{{ a.reason }}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('admin.decide_appeal', appeal_id=a.appeal_id) }}" class="stack">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+          <input name="notes" maxlength="1000" placeholder="Note to the person (needed to reject)" aria-label="Note for appeal {{ a.appeal_id }}">
+          <span><button class="small" type="submit" name="decision" value="approve">Approve</button>
+          <button class="secondary small" type="submit" name="decision" value="reject">Reject</button></span>
+        </form>
+      </td></tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">No appeals waiting.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

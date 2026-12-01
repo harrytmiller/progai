@@ -40,6 +40,11 @@
 
   document.addEventListener('change', function (event) {
     var el = event.target;
+    // Registration: the ID field is a student number or a staff ID, by role
+    if (el.hasAttribute && el.hasAttribute('data-id-label') && el.form) {
+      var text = el.form.querySelector('[data-id-label-text]');
+      if (text) { text.textContent = el.getAttribute('data-id-label'); }
+    }
     if (el.hasAttribute && el.hasAttribute('data-autosubmit') && el.form) {
       el.form.submit();
     }

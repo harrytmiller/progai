@@ -1,0 +1,20 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Overview</h1>
+<p class="muted">What needs attention now. Each number links to where it is handled.</p>
+{% if scheduler.late %}
+<p class="flash flash-error"><span><strong>Scheduled checks are late.</strong> {% if scheduler.minutes_since is none %}They have never completed.{% else %}The last run finished {{ scheduler.minutes_since }} minutes ago.{% endif %} Reminders, releases and no-shows wait until they run. Check the cron job, or <a href="{{ url_for('admin.scheduled_checks') }}">run them now</a>.</span></p>
+{% endif %}
+{% if mail.delayed %}
+<p class="flash flash-error"><span><strong>Email is delayed.</strong> {{ mail.waiting }} waiting (oldest {{ mail.oldest_waiting_minutes }} min), {{ mail.retrying }} being retried, {{ mail.failed_last_day }} failed in the last day. People waiting for a code are told it may be slow. See the <a href="{{ url_for('admin.outbox') }}">Outbox</a>.</span></p>
+{% endif %}
+<dl class="rules">
+  <div><dt><a href="{{ url_for('admin.loans') }}">Computer requests waiting</a></dt><dd>{{ counts.pending }}</dd></div>
+  <div><dt><a href="{{ url_for('admin.loans') }}">Devices not collected yet</a></dt><dd>{{ counts.uncollected }}</dd></div>
+  <div><dt><a href="{{ url_for('admin.loans') }}">Devices out (overdue)</a></dt><dd>{{ counts.out }} ({{ counts.overdue }})</dd></div>
+  <div><dt><a href="{{ url_for('admin.appeals', status='pending') }}">Appeals to decide</a></dt><dd>{{ counts.appeals }}</dd></div>
+  <div><dt><a href="{{ url_for('admin.bookings', status_id=1, **{'from': today, 'to': today}) }}">Confirmed bookings today</a></dt><dd>{{ counts.today }}</dd></div>
+  <div><dt><a href="{{ url_for('admin.records', kind='student', restricted='yes') }}">Restricted records</a></dt><dd>{{ counts.restricted }}</dd></div>
+  <div><dt><a href="{{ url_for('admin.availability') }}">Upcoming closures</a></dt><dd>{{ counts.closures }}</dd></div>
+</dl>
+{% endblock %}

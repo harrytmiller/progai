@@ -4,23 +4,32 @@
   <h1>Resources</h1>
   <a class="button small" href="{{ url_for('admin.edit_resource') }}">Add resource</a>
 </div>
-<form method="get" class="inline-form">
-  <label>Type <select name="type_id" data-autosubmit><option value="">All</option>
-    {% for t in types %}<option value="{{ t.type_id }}" {% if type_id == t.type_id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
-  <noscript><button class="small">Filter</button></noscript>
-</form>
-<table class="data">
-  <thead><tr><th>Name</th><th>Type</th><th>Location</th><th>Department</th><th>Capacity</th><th>Step-free</th><th>Status</th><th></th></tr></thead>
-  <tbody>
-  {% for r in rows %}
-  <tr>
-    <td>{{ r.name }}</td><td>{{ r.resource_type }}</td><td>{{ r.location }}</td>
-    <td>{{ r.department or 'Shared' }}</td><td>{{ r.capacity }}</td>
-    <td>{{ 'Yes' if r.accessible else 'No' }}</td>
-    <td>{% if r.active %}<span class="badge status-confirmed">Active</span>{% else %}<span class="badge status-cancelled">Inactive</span>{% endif %}</td>
-    <td><a class="button secondary small" href="{{ url_for('admin.edit_resource', resource_id=r.resource_id) }}">Edit</a></td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<p class="muted">A resource with a booking in progress, or a device out on loan, can't be changed until that ends. Changes that would break upcoming bookings (deactivating, less capacity, closures, shorter hours) show what they affect before anything is cancelled.</p>
+{% for category, label, rows in groups %}
+<section aria-labelledby="cat-{{ category }}">
+  <h2 id="cat-{{ category }}">{{ label }} <span class="muted">({{ rows|length }})</span></h2>
+  <table class="data">
+    <thead><tr><th>Name</th>
+      {% if category == 'physical_device' %}<th>Device type</th><th>Unit</th>{% elif category == 'lab_classroom' %}<th>Lab or classroom</th><th>Capacity</th>{% else %}<th>Type</th><th>Capacity</th>{% endif %}
+      <th>Location</th><th>Description</th><th>Bookable</th><th>Status</th><th><span class="sr">Edit</span></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.name }}</td>
+      {% if category == 'physical_device' %}<td>{{ r.resource_type }}</td><td class="mono">#{{ r.device_number }}</td>
+      {% elif category == 'lab_classroom' %}<td>{{ r.sub_type }}</td><td>{{ r.capacity }}</td>
+      {% else %}<td>{{ r.resource_type }}</td><td>{{ r.capacity }}</td>{% endif %}
+      <td>{{ r.location or '—' }}{% if r.department %}<br><span class="muted">{{ r.department }}</span>{% endif %}</td>
+      <td class="small-text">{{ (r.description or '')|truncate(80) }}</td>
+      <td class="small-text">{% if category == 'physical_device' %}{{ days.get(r.resource_id) or 'No collection days' }}{% elif category in ('lab_classroom', 'study_room') %}{% if slots.get(r.resource_id) %}{{ slots[r.resource_id] }} slots a week{% else %}No slots{% endif %}{% else %}Opening hours{% endif %}</td>
+      <td>{% if r.active %}<span class="badge status-confirmed">Active</span>{% else %}<span class="badge status-cancelled">Inactive</span>{% endif %}</td>
+      <td><a class="button secondary small" href="{{ url_for('admin.edit_resource', resource_id=r.resource_id) }}">Edit</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">None yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
 {% endblock %}

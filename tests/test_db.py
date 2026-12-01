@@ -23,10 +23,9 @@ def test_transaction_commits_on_success(conn, data):
 
 
 def test_transaction_rolls_back_everything_on_error(conn, data):
-    with pytest.raises(RuntimeError):
-        with transaction(conn):
-            conn.execute("INSERT INTO departments (name) VALUES ('Physics')")
-            raise RuntimeError("boom")
+    with pytest.raises(RuntimeError), transaction(conn):
+        conn.execute("INSERT INTO departments (name) VALUES ('Physics')")
+        raise RuntimeError("boom")
     assert conn.execute("SELECT COUNT(*) FROM departments WHERE name='Physics'").fetchone()[0] == 0
     assert not conn.in_transaction
 
@@ -34,10 +33,9 @@ def test_transaction_rolls_back_everything_on_error(conn, data):
 def test_nested_transaction_rolls_back_only_inner_part(conn, data):
     with transaction(conn):
         conn.execute("INSERT INTO departments (name) VALUES ('Outer')")
-        with pytest.raises(RuntimeError):
-            with transaction(conn):
-                conn.execute("INSERT INTO departments (name) VALUES ('Inner')")
-                raise RuntimeError("inner fails")
+        with pytest.raises(RuntimeError), transaction(conn):
+            conn.execute("INSERT INTO departments (name) VALUES ('Inner')")
+            raise RuntimeError("inner fails")
     names = {r[0] for r in conn.execute("SELECT name FROM departments")}
     assert "Outer" in names and "Inner" not in names
 
@@ -56,7 +54,7 @@ def test_fresh_database_is_at_latest_version(conn):
 def test_init_db_is_idempotent(conn):
     init_db(conn)
     init_db(conn)
-    assert conn.execute("SELECT COUNT(*) FROM booking_statuses").fetchone()[0] == 4
+    assert conn.execute("SELECT COUNT(*) FROM booking_statuses").fetchone()[0] ==         len(Status.NAMES)
 
 
 def test_legacy_database_is_upgraded_without_losing_data(tmp_path):
@@ -90,12 +88,13 @@ def test_legacy_database_is_upgraded_without_losing_data(tmp_path):
 
 # --------------------------------------------------------------- constraints
 def _insert(conn, data, **over):
-    row = dict(user_id=data["alice"], resource_id=data["room"], booking_date="2026-11-19",
-               start_time="10:00", end_time="11:00", reason="Individual study", status_id=1)
+    row = {"user_id": data["alice"], "resource_id": data["room"], "booking_date": "2026-11-19",
+               "start_time": "10:00", "end_time": "11:00", "reason": "Individual study", "status_id": 1}
     row.update(over)
-    conn.execute("INSERT INTO bookings (user_id, resource_id, booking_date, start_time, end_time,"
-                 " reason, status_id) VALUES (:user_id, :resource_id, :booking_date, :start_time,"
-                 " :end_time, :reason, :status_id)", row)
+    row.setdefault("end_date", row["booking_date"])
+    conn.execute("INSERT INTO bookings (user_id, resource_id, booking_date, end_date, start_time,"
+                 " end_time, reason, status_id) VALUES (:user_id, :resource_id, :booking_date,"
+                 " :end_date, :start_time, :end_time, :reason, :status_id)", row)
 
 
 @pytest.mark.parametrize("field,value", [
@@ -192,9 +191,8 @@ def test_simultaneous_bookings_for_the_last_slot_only_one_wins(db_path, conn, da
 
 
 def test_repositories_do_not_commit_inside_a_transaction(conn, data):
-    with pytest.raises(RuntimeError):
-        with transaction(conn):
-            BookingRepository(conn).create(data["alice"], data["room"], "2026-11-19",
-                                           "10:00", "11:00", "Individual study")
-            raise RuntimeError
+    with pytest.raises(RuntimeError), transaction(conn):
+        BookingRepository(conn).create(data["alice"], data["room"], "2026-11-19",
+                                       "10:00", "11:00", "Individual study")
+        raise RuntimeError
     assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0

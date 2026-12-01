@@ -1,0 +1,49 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+{% set label = 'Student' if kind == 'student' else 'Staff' %}
+<h1>{{ label }} records <span class="muted">({{ total }})</span></h1>
+<p class="muted">Everyone on the university record, with or without an account. Counts follow the person's university identity, so bookings made as a verified guest are included.</p>
+
+<form method="get" class="filters card">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <label>Search<input name="q" value="{{ args.get('q', '') }}" placeholder="Name, email or {{ 'student number' if kind == 'student' else 'staff ID' }}" data-autosubmit></label>
+  <label>{{ 'Course' if kind == 'student' else 'Department' }}<select name="extra" data-autosubmit><option value="">All</option>
+    {% for e in extras %}<option {% if args.get('extra') == e %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></label>
+  <label>Account<select name="registered" data-autosubmit><option value="">All</option>
+    <option value="yes" {% if args.get('registered') == 'yes' %}selected{% endif %}>Registered</option>
+    <option value="no" {% if args.get('registered') == 'no' %}selected{% endif %}>Not registered</option></select></label>
+  <label>Restriction<select name="restricted" data-autosubmit><option value="">All</option>
+    <option value="yes" {% if args.get('restricted') == 'yes' %}selected{% endif %}>Restricted</option>
+    <option value="no" {% if args.get('restricted') == 'no' %}selected{% endif %}>Not restricted</option></select></label>
+  <button type="submit" class="small">Search</button>
+  <a href="{{ url_for('admin.records', kind=kind) }}" class="small">Reset</a>
+</form>
+
+<table class="data">
+  <thead><tr><th>Name</th><th>Email</th><th>{{ 'Student number' if kind == 'student' else 'Staff ID' }}</th><th>{{ 'Course' if kind == 'student' else 'Department' }}</th><th>Role</th><th>Account</th>
+    <th><abbr title="Every booking made, any status">Bookings</abbr></th><th><abbr title="Attended, or device returned">Completed</abbr></th><th><abbr title="Confirmed or waiting for approval, not started">Upcoming</abbr></th><th>No-shows</th><th>Restriction</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td><a href="{{ url_for('admin.record_detail', kind=kind, key=r.institutional_id) }}">{{ r.full_name }}</a></td>
+    <td>{{ r.email }}</td><td class="mono">{{ r.institutional_id }}</td><td>{{ r.extra or '—' }}</td>
+    <td>{{ (r.account_role or kind)|capitalize }}</td>
+    <td>{% if r.user_id and not r.is_guest %}Registered{% elif r.user_id %}Guest bookings only{% else %}<span class="muted">Not registered</span>{% endif %}</td>
+    <td>{{ r.total_bookings }}</td><td>{{ r.completed_bookings }}</td><td>{{ r.upcoming_bookings }}</td>
+    <td>{{ r.no_show_count }}</td>
+    <td>{% if r.is_restricted %}<span class="badge status-no-show">{{ 'No-show rule' if r.restricted_by == 'no_show_rule' else 'Admin' }}{% if r.restricted_until %} until {{ r.restricted_until|nice_date }}{% endif %}</span>{% else %}<span class="muted">None</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="11" class="muted">No records match.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="{{ url_for('admin.records', page=page-1, **args) }}">← Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('admin.records', page=page+1, **args) }}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

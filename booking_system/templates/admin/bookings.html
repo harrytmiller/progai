@@ -9,19 +9,27 @@
 </div>
 
 <form method="get" class="filters card">
-  <label>Search<input name="q" value="{{ args.get('q', '') }}" placeholder="Name, University ID, space or #ref"></label>
-  <label>Type<select name="type_id"><option value="">All</option>
-    {% for t in types %}<option value="{{ t.type_id }}" {% if args.get('type_id') == t.type_id|string %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+  <label>Search<input name="q" value="{{ args.get('q', '') }}" placeholder="Name, email, university ID or #ref"></label>
+  <label>Category<select name="category"><option value="">All</option>
+    {% for value, name in categories.items() %}<option value="{{ value }}" {% if args.get('category') == value %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+  <label>Lab / classroom or device type<select name="type_id"><option value="">All</option>
+    {% for value, name in categories.items() %}{% set group = types|selectattr('category', 'equalto', value)|list %}{% if group %}
+    <optgroup label="{{ name }}">{% for t in group %}<option value="{{ t.type_id }}" {% if args.get('type_id') == t.type_id|string %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select></label>
   <label>Resource<select name="resource_id"><option value="">All</option>
     {% for r in resources %}<option value="{{ r.resource_id }}" {% if args.get('resource_id') == r.resource_id|string %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></label>
   <label>Status<select name="status_id"><option value="">All</option>
     {% for s in statuses %}<option value="{{ s.status_id }}" {% if args.get('status_id') == s.status_id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
+  <label>Booker role<select name="role"><option value="">All</option>
+    {% for value in ('student', 'staff') %}<option value="{{ value }}" {% if args.get('role') == value %}selected{% endif %}>{{ value|capitalize }}</option>{% endfor %}</select></label>
+  <label>Booking mode<select name="mode"><option value="">All</option>
+    {% for value, name in modes.items() %}<option value="{{ value }}" {% if args.get('mode') == value %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
   <label>Department<select name="department_id"><option value="">All</option>
     {% for d in departments %}<option value="{{ d.department_id }}" {% if args.get('department_id') == d.department_id|string %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
   <label>From<input type="date" name="from" value="{{ args.get('from', '') }}"></label>
   <label>To<input type="date" name="to" value="{{ args.get('to', '') }}"></label>
+  <label>Sort<select name="sort">{% for value, name in sorts.items() %}<option value="{{ value }}" {% if args.get('sort', 'newest') == value %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
   <button type="submit" class="small">Filter</button>
-  <a href="{{ url_for('admin.bookings') }}" class="small">Clear</a>
+  <a href="{{ url_for('admin.bookings') }}" class="small">Reset filters</a>
 </form>
 
 <table class="data">
@@ -30,16 +38,16 @@
   {% for b in rows %}
   <tr>
     <td><a href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">#{{ b.booking_id }}</a></td>
-    <td>{{ b.booking_date|nice_date }}</td>
+    <td>{{ b.booking_date|nice_date }}{% if b.end_date != b.booking_date %}<br><span class="muted">to {{ b.end_date|nice_date }}</span>{% endif %}</td>
     <td>{{ b.start_time }}–{{ b.end_time }}</td>
-    <td>{{ b.resource_name }}<br><span class="muted">{{ b.resource_type }}</span></td>
+    <td>{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }}{% if b.booking_type == 'staff_event' %} · event{% elif b.booking_type == 'staff_private' %} · private{% endif %}</span></td>
     <td><a href="{{ url_for('admin.user_record', user_id=b.user_id) }}">{{ b.full_name }}</a>{% if b.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}<br><span class="muted">{{ b.university_id }}</span></td>
     <td>{{ b.user_department or '—' }}<br><span class="muted">{{ b.course or '' }}</span></td>
     <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}</td>
     <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><span class="muted small-text">checked in</span>{% endif %}</td>
     <td class="actions">
       <a class="button secondary small" href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">Edit</a>
-      {% if b.status == 'Confirmed' %}
+      {% if b.status_id in (1, 5) %}
       <form method="post" action="{{ url_for('admin.cancel_booking', booking_id=b.booking_id) }}" data-confirm="Cancel booking #{{ b.booking_id }}?">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="secondary small" type="submit">Cancel</button>

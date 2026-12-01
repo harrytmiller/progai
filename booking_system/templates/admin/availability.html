@@ -4,6 +4,7 @@
 <div class="grid2">
 <section class="panel">
   <h2>Weekly opening hours</h2>
+  <p class="muted small-text">Nothing is available until it is set here or on a resource's page. These hours are for specialist equipment and support sessions. Study rooms, labs and classrooms are booked in the slots set on each one's page (between {{ room_hours[0] }} and {{ room_hours[1] }}). Devices are collected and returned {{ desk_hours[0] }}-{{ desk_hours[1] }} on the collection days ticked on each device's page (a new device has none). Closures below apply to everything.</p>
   <form method="post" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <table>
@@ -36,7 +37,7 @@
       <label>Until<input type="time" name="end_time" step="1800"></label>
     </div>
     <label>Reason<input name="reason" maxlength="120" placeholder="e.g. Bank holiday, PC upgrade"></label>
-    <label class="check"><input type="checkbox" name="cancel_affected" value="1" checked> Cancel bookings it affects and notify the people involved</label>
+    <p class="hint">If the closure affects upcoming bookings you'll see them first; confirming cancels them (Resource Closed / Hours Changed) and tells the people involved. No one gets a no-show for it.</p>
     <button type="submit">Add closure</button>
   </form>
   <h3>Upcoming closures</h3>

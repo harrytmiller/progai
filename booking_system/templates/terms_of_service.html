@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Terms of service · Campus Resource Booking{% endblock %}
+{% block content %}
+<article class="legal">
+<h1>Terms of service</h1>
+<p class="flash flash-info"><span><strong>Draft for institutional approval.</strong> These terms describe how the portal works today. The university must approve them before production use; university regulations take precedence over them.</span></p>
+
+<h2 id="eligibility">Eligibility</h2>
+<p>The portal is for current students and staff on the university's record. Administrators of the Learning Resources team manage it. Nobody else may use it.</p>
+
+<h2 id="identity">Verifying who you are</h2>
+<p>When you register or book as a guest, your student number or staff ID and university email must match the university record, and you confirm a one-time code sent to that email. You must only use your own identity.</p>
+
+<h2 id="account">Your account</h2>
+<p>Keep your password to yourself and log out on shared computers. Tell the Learning Resources team if you think someone else has used your account. You can delete your account at any time from your account page.</p>
+
+<h2 id="acceptable-use">Acceptable use</h2>
+<ul>
+  <li>Book only what you will use, for the reason you give, and for the number of people you state.</li>
+  <li>Don't book to hold a space for someone else, resell or transfer a booking, or try to get round the limits.</li>
+  <li>Look after rooms and equipment, and leave them as you found them.</li>
+  <li>Don't try to access other people's bookings or data, or interfere with the service.</li>
+</ul>
+
+<h2 id="booking-rules">Booking rules</h2>
+<ul>
+  <li>Students book study rooms and devices: up to {{ student.max_active }} upcoming bookings, up to {{ student.max_days }} days ahead.</li>
+  <li>Staff book labs and classrooms (privately or as events) and devices, up to {{ staff.max_days }} days ahead.</li>
+  <li>You can't hold two overlapping room bookings or event places. Bookings are only possible at the times the Learning Resources team sets: study rooms, labs and classrooms in their slots (between {{ room_hours[0] }} and {{ room_hours[1] }}), other resources in their opening hours. Devices are collected and returned between {{ desk_hours[0] }} and {{ desk_hours[1] }} on their collection days. Students can have {{ 'one device' if student_devices == 1 else student_devices ~ ' devices' }} at a time; staff can have {{ staff_devices }}, and ask for more.</li>
+  <li>Check in from {{ checkin_opens }} minutes before the start until {{ checkin }} minutes after it, where check-in is required.</li>
+</ul>
+
+<h2 id="cancelling">Cancelling and rescheduling</h2>
+<p>You can cancel or move your booking until it starts. A cancelled booking can't be brought back: book again. Bookings that have finished can't be changed, only given their outcome by staff.</p>
+
+<h2 id="computers">Computer requests</h2>
+<p>Computers need approval. Your request reserves the computer while the Learning Resources team decides; they may decline it, and will tell you why.</p>
+
+<h2 id="events">Events</h2>
+<p>Staff may run events in labs and classrooms. Students take a place first come, first served, and should give it up if they can't come. If the event moves, places are released and you will be asked to sign up again. Hosts record who attended; a place not used counts as a no-show.</p>
+
+<h2 id="devices">Collecting and returning devices</h2>
+<p>Collect a device from the desk at the start of the booking. You'll get a reminder {{ collect_remind }} hours after the start; if it isn't collected after {{ collect_release }} hours, the booking is released and counts as a no-show. If you can't come, ask the team: they may hold it for a few days if nobody else has booked it. Return devices by the time they are due; you'll get a reminder the day before and each day it is late, and the days late are recorded.</p>
+
+<h2 id="no-shows">No-shows and restrictions</h2>
+<p>A no-show is a booking you didn't check in to or cancel, an event place you didn't use, or a device you didn't collect. Your first no-show, or several on one day, gets a warning email. {% if ban_days %}No-shows on two different days suspend booking for {{ ban_days }} days and cancel your upcoming bookings and event places; you can appeal. {% endif %}The Learning Resources team can also restrict booking for misuse, with a reason. Restrictions apply to your university identity, with an account or as a guest.</p>
+
+<h2 id="appeals">Appeals</h2>
+<p>You can appeal no-shows or a restriction from your account page, one appeal at a time. An administrator decides; if it is approved, your no-shows stop counting and the restriction is lifted. If it is rejected, you'll be told why.</p>
+
+<h2 id="closures">Resource closures and changes</h2>
+<p>The university may close a resource, change its opening hours or take it out of use. Bookings that can no longer happen are cancelled with the reason "Resource Closed / Hours Changed", and you are told. This never counts as a no-show.</p>
+
+<h2 id="security">Misuse and security</h2>
+<p>Actions in the portal are logged for security. Misuse may lead to a restriction or suspension and may be handled under university regulations.</p>
+
+<h2 id="support">Support and complaints</h2>
+<p>{% if support_contact %}Contact the Learning Resources team: {{ support_contact }}.{% else %}Contact the Learning Resources team through the university's usual support channels.{% endif %} For how your data is used, see the <a href="/privacy-policy">privacy policy</a>.</p>
+
+<h2 id="accessibility">Accessibility</h2>
+<p>The portal aims to meet WCAG 2.2 level AA: it works with a keyboard and screen readers, respects reduced-motion settings, and shows nothing by colour alone. If something is hard to use, tell the Learning Resources team and we will help you book another way.</p>
+
+<h2 id="changes">Changes to these terms</h2>
+<p>If these terms change, the new version will be published here.</p>
+</article>
+{% endblock %}

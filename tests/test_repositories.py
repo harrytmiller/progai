@@ -5,14 +5,19 @@ import sqlite3
 import pytest
 
 from booking_system.db import Status
-from booking_system.repositories import (BookingRepository, ResourceRepository,
-                                         SettingsRepository, UserRepository)
+from booking_system.repositories import (
+    BookingRepository,
+    ResourceRepository,
+    SettingsRepository,
+    UserRepository,
+)
 
 
 def test_reference_data_created(conn):
     statuses = [r["name"] for r in BookingRepository(conn).statuses()]
-    assert statuses == ["Confirmed", "Cancelled", "Completed", "No-show"]
-    assert len(ResourceRepository(conn).types()) == 5
+    assert statuses == ["Confirmed", "Cancelled", "Completed", "No-show", "Pending approval",
+                        "Checked out", "Returned", "Released", "Rejected"]
+    assert len(ResourceRepository(conn).types()) == 9
 
 
 # ---- bookings: create / read / update / delete
@@ -69,7 +74,7 @@ def test_search_text_is_parameterised(conn, data):
     """SQL injection attempt is treated as a plain search string."""
     repo = BookingRepository(conn)
     repo.create(data["alice"], data["room"], "2026-11-19", "10:00", "11:00", "Other")
-    rows, total = repo.search(text="' OR 1=1 --")
+    _rows, total = repo.search(text="' OR 1=1 --")
     assert total == 0
 
 
@@ -96,7 +101,7 @@ def test_resource_crud(conn, data):
 def test_resource_list_filters(conn, data):
     repo = ResourceRepository(conn)
     assert {r["name"] for r in repo.list(min_capacity=5)} == {"Lab 1"}
-    assert {r["name"] for r in repo.list(type_id=data["types"]["Study room"])} == {"Study Room 1"}
+    assert {r["name"] for r in repo.list(type_id=data["types"]["Study room"])} == {"Study Room 1", "Study Room 2"}
 
 
 def test_deleting_user_with_bookings_is_refused(conn, data):
@@ -132,10 +137,3 @@ def test_settings_roundtrip(conn):
     assert s.get_int("max_advance_days") == 30
 
 
-def test_mark_past_completed(conn, data):
-    repo = BookingRepository(conn)
-    past = repo.create(data["alice"], data["room"], "2026-11-10", "10:00", "11:00", "Other")
-    future = repo.create(data["alice"], data["room"], "2026-11-25", "10:00", "11:00", "Other")
-    assert repo.mark_past_completed("2026-11-18") == 1
-    assert repo.get(past)["status_id"] == Status.COMPLETED
-    assert repo.get(future)["status_id"] == Status.CONFIRMED

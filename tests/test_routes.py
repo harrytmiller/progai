@@ -15,14 +15,24 @@ def test_home_page_links_to_login_and_register(client):
 
 
 def test_booking_page_changes_with_login(client, login):
-    guest_page = client.get(f"/book?date={THURSDAY}&start=10:00&duration=60").get_data(as_text=True)
-    assert "No account needed" in guest_page
-    assert 'name="university_id"' in guest_page          # guests give their details
+    first = client.get(f"/book?date={THURSDAY}&start=10:00&duration=60").get_data(as_text=True)
+    assert "No account needed" in first
+    assert "are you booking as a student or a member of staff" in first   # asked first
+    assert 'name="guest_id"' not in first
+    guest_page = client.get(f"/book?date={THURSDAY}&start=10:00&duration=60&as=student"
+                            ).get_data(as_text=True)
+    assert 'name="guest_id"' in guest_page               # guests give their university ID
+    assert "Student number" in guest_page and "Staff ID" not in guest_page
+    staff_page = client.get(f"/book?date={THURSDAY}&start=10:00&duration=60&as=staff"
+                            ).get_data(as_text=True)
+    assert "Staff ID" in staff_page and "Lab 1" in staff_page
+    assert "Study Room 1" not in staff_page              # staff don't book study rooms
+    assert "Study Room 1" in guest_page and "Lab 1" not in guest_page
     assert "Your upcoming bookings" not in guest_page
     login("alice@uni.ac.uk")
     user_page = client.get(f"/book?date={THURSDAY}&start=10:00&duration=60").get_data(as_text=True)
     assert "Booking as <strong>Alice Student" in user_page
-    assert 'name="university_id"' not in user_page
+    assert 'name="guest_id"' not in user_page
     assert "Your upcoming bookings" in user_page
 
 
@@ -40,9 +50,8 @@ def test_login_does_not_redirect_offsite(client):
 
 def test_register_creates_student(client, conn):
     res = client.post("/register", data={
-        "full_name": "New Person", "university_id": "3456789", "email": "new@uni.ac.uk",
-        "department_id": "1", "course": "MSc AI", "password": STRONG,
-        "confirm_password": STRONG, "privacy": "1"})
+        "role": "student", "institutional_id": "3456789", "email": "new@uni.ac.uk",
+        "password": STRONG, "confirm_password": STRONG, "privacy": "1"})
     assert res.status_code == 302
     client.post("/register/verify", data={"code": code_from_email(conn, "new@uni.ac.uk")})
     row = conn.execute("SELECT role FROM users WHERE email = 'new@uni.ac.uk'").fetchone()
@@ -50,12 +59,11 @@ def test_register_creates_student(client, conn):
 
 
 def test_register_validation_error(client):
-    res = client.post("/register", data={"full_name": "X", "university_id": "12",
+    res = client.post("/register", data={"role": "student", "institutional_id": "12",
                                          "email": "x@uni.ac.uk", "password": STRONG,
-                                         "confirm_password": STRONG, "course": "c",
-                                         "privacy": "1"})
+                                         "confirm_password": STRONG, "privacy": "1"})
     assert res.status_code == 400
-    assert "7 digits" in res.get_data(as_text=True)
+    assert "4-20 letters or digits" in res.get_data(as_text=True)
 
 
 def test_registration_can_be_switched_off(client, login, conn):
@@ -114,18 +122,18 @@ def test_clash_shows_error_and_suggests_other_times(client, login, data, conn):
     assert "Nothing matching is free" in page and "11:00" in page
 
 
-def test_admin_home_opens_bookings(client, login):
+def test_admin_home_is_an_overview(client, login):
     login("admin@uni.ac.uk")
-    res = client.get("/admin/")
-    assert res.status_code == 302 and res.headers["Location"].endswith("/admin/bookings")
+    html = client.get("/admin/").get_data(as_text=True)
+    assert "Overview" in html and "Computer requests waiting" in html
 
 
 def test_admin_booking_crud(client, login, data, conn):
     login("admin@uni.ac.uk")
     client.post("/admin/bookings/new", data={
-        "university_id": "1111111", "resource_id": data["lab"], "booking_date": "2026-11-19",
+        "university_id": "1111111", "resource_id": data["room"], "booking_date": "2026-11-19",
         "start_time": "09:00", "end_time": "13:00", "reason": "Practical / lab work",
-        "attendees": 20})
+        "attendees": 2})
     rows, total = BookingRepository(conn).search()
     assert total == 1  # 4 hours is allowed for admins
     bid = rows[0]["booking_id"]
@@ -133,8 +141,8 @@ def test_admin_booking_crud(client, login, data, conn):
     assert "Alice Student" in client.get("/admin/bookings?q=alice").get_data(as_text=True)
 
     client.post(f"/admin/bookings/{bid}", data={    # reschedule
-        "resource_id": data["lab"], "booking_date": "2026-11-20", "start_time": "14:00",
-        "end_time": "15:00", "reason": "Practical / lab work", "attendees": 20,
+        "resource_id": data["room"], "booking_date": "2026-11-20", "start_time": "14:00",
+        "end_time": "15:00", "reason": "Practical / lab work", "attendees": 2,
         "status_id": Status.CONFIRMED})
     assert BookingRepository(conn).get(bid)["booking_date"] == "2026-11-20"
 
@@ -142,7 +150,7 @@ def test_admin_booking_crud(client, login, data, conn):
     assert BookingRepository(conn).get(bid)["status_id"] == Status.CANCELLED
 
     csv_text = client.get("/admin/bookings/export.csv").get_data(as_text=True)
-    assert csv_text.startswith("booking_id,") and "Lab 1" in csv_text
+    assert csv_text.startswith("booking_id,") and "Study Room 1" in csv_text
 
     client.post(f"/admin/bookings/{bid}/delete")
     assert BookingRepository(conn).get(bid) is None
@@ -167,11 +175,14 @@ def test_admin_resource_with_history_cannot_be_deleted(client, login, data, conn
                         (data["room"],)).fetchone()[0] == 1
 
 
-def test_last_admin_cannot_be_demoted(client, login, data, conn):
+def test_admin_access_cannot_be_given_or_taken_from_the_website(client, login, data, conn):
     login("admin@uni.ac.uk")
     client.post(f"/admin/users/{data['admin']}/role", data={"role": "student"})
-    assert conn.execute("SELECT role FROM users WHERE user_id = ?",
-                        (data["admin"],)).fetchone()[0] == "admin"
+    assert client.post(f"/admin/users/{data['staff']}/role",
+                       data={"role": "admin"}).status_code == 400
+    assert dict(conn.execute("SELECT user_id, role FROM users WHERE user_id IN (?, ?)",
+                             (data["admin"], data["staff"]))) == {data["admin"]: "staff",
+                                                                  data["staff"]: "staff"}
 
 
 def test_csrf_protection(db_path, data):
@@ -240,8 +251,8 @@ def test_delete_account_needs_password(client, login, data, conn):
 
 
 # ------------------------------------------------------------- guest bookings
-GUEST = {"full_name": "Gina Guest", "university_id": "7654321", "email": "gina@uni.ac.uk",
-         "department_id": "1", "course": "MSc AI", "privacy": "1"}
+GUEST = {"guest_role": "student", "guest_id": "7654321", "email": "gina@uni.ac.uk",
+         "privacy": "1"}
 
 
 def guest_book(client, resource_id, start="10:00", duration="60", **extra):
@@ -266,7 +277,7 @@ def test_guest_can_book_without_account(client, data, conn):
 
 
 def test_guest_details_are_validated(client, data, conn):
-    res = guest_book(client, data["room"], university_id="12")
+    res = guest_book(client, data["room"], guest_id="12")
     assert res.status_code == 302 and "/booking/" not in res.headers["Location"]
     assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
 
@@ -323,7 +334,9 @@ def test_registered_users_bookings_have_no_guest_link(client, data, conn):
 
 def test_guest_can_register_and_keep_bookings(client, data, conn):
     guest_book(client, data["room"])
-    client.post("/register", data={**GUEST, "password": STRONG, "confirm_password": STRONG})
+    client.post("/register", data={"role": "student", "institutional_id": "7654321",
+                                   "email": "gina@uni.ac.uk", "privacy": "1",
+                                   "password": STRONG, "confirm_password": STRONG})
     client.post("/register/verify", data={"code": code_from_email(conn, "gina@uni.ac.uk")})
     user = conn.execute("SELECT * FROM users WHERE email = 'gina@uni.ac.uk'").fetchone()
     assert user["is_guest"] == 0
@@ -341,10 +354,10 @@ def test_user_reschedules_from_account(client, login, data, conn):
     page = client.get(f"/account/bookings/{bid}/change").get_data(as_text=True)
     assert 'value="14:00"' in page and 'value="15:00"' not in page   # taken slot hidden
     res = client.post(f"/account/bookings/{bid}/change",
-                      data={"date": THURSDAY.isoformat(), "start": "12:00", "duration": "90"})
+                      data={"date": THURSDAY.isoformat(), "start": "12:00", "duration": "120"})
     assert res.headers["Location"].endswith("/account/")
     b = BookingRepository(conn).get(bid)
-    assert (b["start_time"], b["end_time"]) == ("12:00", "13:30")
+    assert (b["start_time"], b["end_time"]) == ("12:00", "14:00")
 
 
 def test_reschedule_into_clash_is_refused(client, login, data, conn):

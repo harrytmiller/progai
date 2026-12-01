@@ -3,26 +3,24 @@
 {% block main_class %}page tiny{% endblock %}
 {% block content %}
 <h1>Create an account</h1>
+<p class="muted">Use the details on your university record. Your name, course or department are filled in from that record.</p>
 <form method="post" class="stack card">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Full name<input name="full_name" value="{{ form.get('full_name', '') }}" required maxlength="100" autocomplete="name"></label>
-  <label><span>University ID <span class="hint">7 digits</span></span>
-    <input name="university_id" value="{{ form.get('university_id', '') }}" required pattern="\d{7}" inputmode="numeric" maxlength="7"></label>
+  <fieldset class="choice">
+    <legend>I am</legend>
+    <label class="check"><input type="radio" name="role" value="student" data-id-label="Student number" {% if form.get('role', 'student') == 'student' %}checked{% endif %} required> a student</label>
+    <label class="check"><input type="radio" name="role" value="staff" data-id-label="Staff ID" {% if form.get('role') == 'staff' %}checked{% endif %}> a member of staff</label>
+  </fieldset>
+  <p class="hint no-js-only"><a href="{{ url_for('auth.register', **{'as': 'staff' if form.get('role') != 'staff' else 'student'}) }}">Registering as {{ 'a student' if form.get('role') == 'staff' else 'a member of staff' }}? Switch</a></p>
+  <label><span><span data-id-label-text>{{ 'Staff ID' if form.get('role') == 'staff' else 'Student number' }}</span> <span class="hint">exactly as on your university card</span></span>
+    <input name="institutional_id" value="{{ form.get('institutional_id', '') }}" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
   <label>University email<input type="email" name="email" value="{{ form.get('email', '') }}" required autocomplete="email"></label>
-  <label>Department
-    <select name="department_id" required>
-      <option value="">Choose…</option>
-      {% for d in departments %}
-      <option value="{{ d.department_id }}" {% if form.get('department_id')|string == d.department_id|string %}selected{% endif %}>{{ d.name }}</option>
-      {% endfor %}
-    </select></label>
-  <label>Course<input name="course" value="{{ form.get('course', '') }}" required maxlength="120" placeholder="e.g. MSc Applied Artificial Intelligence"></label>
-  <label><span>Password <span class="hint">10+ characters, letters and numbers, not a common password or your name</span></span>
-    <input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
-  <label>Confirm password<input type="password" name="confirm_password" required minlength="10" autocomplete="new-password"></label>
+  <label><span>Password <span class="hint">10+ characters, letters and numbers; long passphrases welcome</span></span>
+    <input type="password" name="password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
+  <label>Confirm password<input type="password" name="confirm_password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
   <label class="check"><input type="checkbox" name="privacy" value="1" {% if form.get('privacy') %}checked{% endif %}>
-    I understand my ID, name, email, department and course are stored with my bookings and can be seen by the Learning Resources team.</label>
+    I understand my university ID, name, email and course or department are stored with my bookings and can be seen by the Learning Resources team, as the <a href="/privacy-policy">privacy policy</a> explains, and I accept the <a href="/terms-of-service">terms of service</a>.</label>
   <button type="submit">Create account</button>
 </form>
-<p class="muted small-text">We'll email you a 6-digit code to confirm the address is yours. Already registered? <a href="{{ url_for('auth.login') }}">Log in</a>.</p>
+<p class="muted small-text">If your details match your university record, we'll email a 6-digit code to that address to confirm it's yours. Already registered? <a href="{{ url_for('auth.login') }}">Log in</a>.</p>
 {% endblock %}

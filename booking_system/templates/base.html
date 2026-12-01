@@ -9,7 +9,7 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Campus Resource Booking">
   <meta property="og:description" content="Study rooms, computer labs, specialist kit and support sessions, booked in one place.">
-  <meta property="og:image" content="{{ url_for('static', filename='share.jpg', _external=True) }}">
+  <meta property="og:image" content="{{ site_url }}{{ url_for('static', filename='share.jpg') }}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="preload" href="{{ url_for('static', filename='fonts/Outfit-Regular.ttf') }}" as="font" type="font/ttf" crossorigin>
@@ -25,12 +25,13 @@
     <nav aria-label="Main" id="main-nav">
       <a href="{{ url_for('public.home') }}" {% if ep == 'public.home' %}aria-current="page"{% endif %}>Home</a>
       <a href="{{ url_for('public.book') }}" {% if ep == 'public.book' %}aria-current="page"{% endif %}>Book a space</a>
+      <a href="{{ url_for('public.events') }}" {% if ep.startswith('public.event') %}aria-current="page"{% endif %}>Events</a>
       {% if current_user %}
         <a href="{{ url_for('account.account') }}" {% if ep.startswith('account.') and ep != 'account.notifications' %}aria-current="page"{% endif %}>My account</a>
         {% set unread = unread_notifications() %}
         <a href="{{ url_for('account.notifications') }}" {% if ep == 'account.notifications' %}aria-current="page"{% endif %}>Notifications{% if unread %} ({{ unread }}){% endif %}</a>
         {% if can('view_department_bookings') %}<a href="{{ url_for('staff.index') }}" {% if ep.startswith('staff.') %}aria-current="page"{% endif %}>Staff</a>{% endif %}
-        {% if can('manage_bookings') %}<a href="{{ url_for('admin.bookings') }}" {% if ep.startswith('admin.') %}aria-current="page"{% endif %}>Admin</a>{% endif %}
+        {% if can('manage_bookings') %}<a class="nav-cta quiet" href="{{ url_for('admin.dashboard') }}" {% if ep.startswith('admin.') %}aria-current="page"{% endif %}>Admin</a>{% endif %}
         <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="linklike" type="submit">Log out ({{ current_user.full_name.split(' ')[0] }})</button>
@@ -56,8 +57,43 @@
   {% block footer %}
   <footer class="site-footer closing">
     <div class="wrap">
-      <a class="wordmark" href="{{ url_for('public.home') }}"><span class="mark" aria-hidden="true"></span>Campus Resource Booking</a>
-      <p>A WM9QF-15 group prototype.</p>
+      <div class="footer-cols">
+        <div>
+          <a class="wordmark" href="{{ url_for('public.home') }}"><span class="mark" aria-hidden="true"></span>Campus Resource Booking</a>
+          <p>A WM9QF-15 group prototype for the university's Learning Resources team.</p>
+        </div>
+        <nav aria-labelledby="f-nav">
+          <h2 id="f-nav">Use the portal</h2>
+          <ul>
+            <li><a href="{{ url_for('public.book') }}">Book a space</a></li>
+            <li><a href="{{ url_for('public.events') }}">Events</a></li>
+            {% if current_user %}<li><a href="{{ url_for('account.account') }}">My bookings</a></li>{% else %}<li><a href="{{ url_for('auth.login') }}">Log in</a></li>{% endif %}
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-res">
+          <h2 id="f-res">Resources</h2>
+          <ul>
+            {% for key in ('lab_classroom', 'study_room', 'physical_device') %}<li><a href="{{ url_for('public.home') }}#avail-h">{{ category_labels[key] }}</a></li>{% endfor %}
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-guide">
+          <h2 id="f-guide">Guidance</h2>
+          <ul>
+            <li><a href="{{ url_for('public.home') }}#how-it-works">How it works</a></li>
+            <li><a href="{{ url_for('public.home') }}#booking-rules">Booking rules</a></li>
+            <li><a href="{{ url_for('public.home') }}#no-shows">No-shows and appeals</a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-help">
+          <h2 id="f-help">Help and legal</h2>
+          <ul>
+            <li>{% if support_contact %}Support: {{ support_contact }}{% else %}Support: the Learning Resources team{% endif %}</li>
+            <li><a href="/privacy-policy">Privacy policy</a></li>
+            <li><a href="/terms-of-service">Terms of service</a></li>
+            <li><a href="/terms-of-service#accessibility">Accessibility</a></li>
+          </ul>
+        </nav>
+      </div>
     </div>
   </footer>
   {% endblock %}

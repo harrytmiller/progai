@@ -7,17 +7,23 @@ never call int() or strptime() themselves.
 """
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from .db import BOOKING_REASONS
 
 
 class ValidationError(ValueError):
-    """Raised when user input is missing or malformed."""
+    """Raised when user input is missing or malformed. ``code`` is the stable
+    machine-readable reason (see codes.py)."""
+
+    def __init__(self, message, code="VALIDATION_FAILED"):
+        super().__init__(message)
+        self.code = code
 
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_UNI_ID_RE = re.compile(r"^\d{7}$")
+_INSTITUTIONAL_ID_RE = re.compile(r"^[0-9A-Z]{4,20}$")
+ROLES = ("student", "staff")         # the only roles anyone can ask for; admins are made by an admin
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 DAY_MINUTES = 24 * 60
 
@@ -86,12 +92,16 @@ def validate_time_range(start, end):
     return start, end
 
 
-def end_time_from(start, duration_minutes):
-    """The end time for a booking of this length, refusing to pass midnight."""
+def end_after(day, start, duration_minutes):
+    """(end date, end time) of a booking starting at `start` on `day`. It may
+    end after midnight; whether the space is open then is a booking rule."""
     end = to_minutes(start) + duration_minutes
-    if end > DAY_MINUTES:
-        raise ValidationError("That booking would run past midnight. Choose a shorter length.")
-    return from_minutes(end)
+    if end <= DAY_MINUTES:
+        return day, from_minutes(end)
+    if end - DAY_MINUTES > DAY_MINUTES:
+        raise ValidationError("A booking can last at most 24 hours.")
+    return day + timedelta(days=1), from_minutes(end - DAY_MINUTES)
+
 
 
 def parse_int(value, field, minimum=None, maximum=None):
@@ -100,6 +110,8 @@ def parse_int(value, field, minimum=None, maximum=None):
         number = int(value)
     except ValueError:
         raise ValidationError(f"{field} must be a whole number.") from None
+    if not -(2 ** 63) <= number < 2 ** 63:       # beyond what the database can store
+        raise ValidationError(f"{field} is out of range.")
     if minimum is not None and number < minimum:
         raise ValidationError(f"{field} must be at least {minimum}.")
     if maximum is not None and number > maximum:
@@ -139,10 +151,20 @@ def validate_email(value):
     return value
 
 
-def validate_university_id(value):
-    value = require(value, "University ID")
-    if not _UNI_ID_RE.match(value):
-        raise ValidationError("University ID must be exactly 7 digits.")
+
+def validate_institutional_id(value, field="Student number or staff ID"):
+    """A university identifier: kept as text (leading zeros matter), upper-cased."""
+    value = require(value, field).upper().replace(" ", "")
+    if not _INSTITUTIONAL_ID_RE.match(value):
+        raise ValidationError(f"{field} must be 4-20 letters or digits.")
+    return value
+
+
+def parse_role(value):
+    """Student or staff. Anything else (e.g. 'admin') is refused, never assumed."""
+    value = (value or "").strip().lower()
+    if value not in ROLES:
+        raise ValidationError("Choose whether you are a student or a member of staff.")
     return value
 
 
@@ -151,8 +173,8 @@ def validate_password(value, email="", full_name=""):
     not built from the person's own email or name."""
     if not value or len(value) < 10:
         raise ValidationError("Password must be at least 10 characters.")
-    if len(value) > 128:
-        raise ValidationError("Password must be 128 characters or fewer.")
+    if len(value) > 256:   # long passphrases welcome; Argon2 never truncates
+        raise ValidationError("Password must be 256 characters or fewer.")
     if not re.search(r"[A-Za-z]", value) or not re.search(r"\d", value):
         raise ValidationError("Password must contain letters and numbers.")
     lowered = value.lower()

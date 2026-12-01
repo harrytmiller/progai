@@ -22,7 +22,9 @@
     <td>{{ b.attendees }}</td>
     <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><span class="muted small-text">checked in {{ b.checked_in_at[11:16] }}</span>{% endif %}</td>
     <td class="actions">
-      {% if b.status != 'Cancelled' and (b.booking_date ~ 'T' ~ b.start_time) <= now.isoformat()[:16] %}
+      {% if b.category == 'physical_device' %}<span class="muted small-text">Loans are handled on the Loans page</span>
+      {% elif b.user_id == current_user.user_id %}<span class="muted small-text">Your own booking: someone else records it</span>
+      {% elif b.status_code not in ('cancelled', 'released') and (b.booking_date ~ 'T' ~ b.start_time) <= now.isoformat()[:16] %}
       <form method="post" action="{{ url_for('staff.attendance', booking_id=b.booking_id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="attended" value="1">
         <button class="small secondary" type="submit">Attended</button></form>

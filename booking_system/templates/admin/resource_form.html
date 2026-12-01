@@ -9,15 +9,31 @@
   <label>Location<input name="location" value="{{ form.get('location', '') }}" maxlength="120"></label>
   <label>Department<select name="department_id"><option value="">Shared (all departments)</option>
     {% for d in departments %}<option value="{{ d.department_id }}" {% if form.get('department_id')|string == d.department_id|string %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
-  <label>Capacity (people)<input type="number" name="capacity" min="1" max="500" value="{{ form.get('capacity', 1) }}" required></label>
+  <label>Capacity (people) <span class="hint">rooms only; a device is 1</span><input type="number" name="capacity" min="1" max="500" value="{{ form.get('capacity', 1) }}" required></label>
+  <label>Unit number <span class="hint">devices only; unique within the device type (#1, #2...)</span><input type="number" name="device_number" min="1" max="9999" value="{{ form.get('device_number') or '' }}"></label>
+  <label class="full">Description <span class="hint">shown when people choose it</span><textarea name="description" maxlength="1000" rows="2">{{ form.get('description', '') }}</textarea></label>
+  <label class="full">Specifications <span class="hint">one per line, as "Name: value" (e.g. "Screen: 27 inch")</span><textarea name="specs" rows="3">{{ form.get('specs', '') }}</textarea></label>
   <label class="check"><input type="checkbox" name="accessible" value="1" {% if form.get('accessible') %}checked{% endif %}> Step-free access</label>
-  <label class="check"><input type="checkbox" name="active" value="1" {% if form.get('active') %}checked{% endif %}> Active (can be booked)</label>
+  <label class="check"><input type="checkbox" name="active" value="1" {% if form.get('active') %}checked{% endif %}> Active (can be booked) <span class="hint">unticking shows which upcoming bookings would be cancelled first</span></label>
   <div class="full actions">
     <button type="submit">Save</button>
     <a href="{{ url_for('admin.resources') }}">Back</a>
   </div>
 </form>
-{% if resource %}
+{% if resource and resource.category == 'physical_device' %}
+<section class="panel" aria-labelledby="desk-h">
+  <h2 id="desk-h">Collection days</h2>
+  <p class="muted small-text">{% if device_days %}People collect and return this device on the days ticked, at any time between {{ desk_hours[0] }} and {{ desk_hours[1] }}.{% else %}<strong>No collection days set</strong>: it can't be booked until you tick some. On those days it is collected and returned at any time between {{ desk_hours[0] }} and {{ desk_hours[1] }}.{% endif %} Closures on the Availability page still apply.</p>
+  <form method="post" action="{{ url_for('admin.device_days', resource_id=resource.resource_id) }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="choice"><legend>Collected and returned on</legend>
+      {% for dow in range(7) %}<label class="check"><input type="checkbox" name="days" value="{{ dow }}" {% if dow in device_days %}checked{% endif %}> {{ day_names[dow][:3] }}</label>{% endfor %}
+    </fieldset>
+    <label class="check"><input type="checkbox" name="same_type" value="1"> Give every {{ resource.sub_type|lower }} unit these days</label>
+    <p class="actions"><button type="submit" class="small">Save collection days</button></p>
+  </form>
+</section>
+{% elif resource and resource.category not in ('lab_classroom', 'study_room') %}
 <section class="panel" aria-labelledby="hours-h">
   <h2 id="hours-h">Opening hours for this resource</h2>
   <p class="muted small-text">Leave a day on campus hours, or tick "Own hours" to set different times (for example a lab that opens later, or equipment only available on weekdays).</p>
@@ -42,7 +58,47 @@
     <button type="submit" class="small">Save resource hours</button>
   </form>
 </section>
+{% endif %}
 
+{% if resource and resource.category in ('lab_classroom', 'study_room') %}
+<section class="panel" aria-labelledby="slots-h">
+  <h2 id="slots-h">Availability slots</h2>
+  <p class="muted small-text">{% if slots %}People book this {{ 'lab or classroom' if resource.category == 'lab_classroom' else 'study room' }} in these slots only: one slot, or back-to-back slots on the same day.{% else %}<strong>No slots set</strong>: it can't be booked until you add some.{% endif %} Slots are between {{ room_hours[0] }} and {{ room_hours[1] }} only; closures still apply. If a change would break upcoming bookings you'll see them first; confirming cancels them and tells the people.</p>
+  {% if slots %}
+  <table class="data compact">
+    <thead><tr><th>Day</th><th>Slots</th></tr></thead>
+    <tbody>
+    {% for dow in range(7) %}{% set day_slots = slots|selectattr('day_of_week', 'equalto', dow)|list %}
+    <tr><th scope="row">{{ day_names[dow] }}</th>
+      <td>{% for s in day_slots %}<form method="post" action="{{ url_for('admin.delete_resource_slot', resource_id=resource.resource_id, slot_id=s.slot_id) }}" class="chip-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <span class="chip">{{ s.start_time }}–{{ s.end_time }} <button type="submit" class="link-button" aria-label="Remove {{ day_names[dow] }} {{ s.start_time }}">×</button></span></form>
+        {% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <form method="post" action="{{ url_for('admin.resource_slots', resource_id=resource.resource_id) }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="choice"><legend>Days</legend>
+      {% for dow in range(7) %}<label class="check"><input type="checkbox" name="days" value="{{ dow }}" {% if dow < 5 %}checked{% endif %}> {{ day_names[dow][:3] }}</label>{% endfor %}
+    </fieldset>
+    <div class="form-grid">
+      <label>From<input type="time" name="start" value="{{ room_hours[0] }}" min="{{ room_hours[0] }}" max="{{ room_hours[1] }}" step="900" required></label>
+      <label>To<input type="time" name="end" value="{{ room_hours[1] }}" min="{{ room_hours[0] }}" max="{{ room_hours[1] }}" step="900" required></label>
+      <label>Slot length (minutes)<input type="number" name="length" value="60" min="15" max="480" step="15"></label>
+      <label>Gap between slots (minutes)<input type="number" name="gap" value="0" min="0" max="240" step="5"></label>
+    </div>
+    <p class="actions">
+      <button type="submit" class="small" name="mode" value="generate">Set these days to slots From–To</button>
+      <button type="submit" class="secondary small" name="mode" value="single">Add one slot From–To</button>
+      <button type="submit" class="secondary small" name="mode" value="clear" data-confirm="Remove every slot on the chosen days?">Clear the chosen days</button>
+    </p>
+  </form>
+</section>
+{% endif %}
+
+{% if resource %}
 <details class="danger-zone">
   <summary>Delete resource</summary>
   {% if booking_count %}

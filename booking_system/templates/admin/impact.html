@@ -1,0 +1,33 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>{{ title }}: check the impact</h1>
+<section class="panel" aria-labelledby="impact-h">
+  <h2 id="impact-h">This change would cancel {{ impact.count }} booking{{ '' if impact.count == 1 else 's' }}</h2>
+  <dl class="booking-summary">
+    <div><dt>Dates</dt><dd>{{ impact.dates|map('nice_date')|join(', ') }}</dd></div>
+    <div><dt>Resources</dt><dd>{{ impact.resources|join(', ') }}</dd></div>
+    <div><dt>Staff events</dt><dd>{{ impact.events }} (with {{ impact.attendees }} student place{{ '' if impact.attendees == 1 else 's' }})</dd></div>
+    {% if impact.pending_requests %}<div><dt>Requests waiting for a decision</dt><dd>{{ impact.pending_requests }}</dd></div>{% endif %}
+  </dl>
+  <p class="hint">Each one is cancelled with the reason <strong>Resource Closed / Hours Changed</strong>, event places go with their events, and everyone affected is told. Nobody gets a no-show for it. The impact is worked out again when you confirm, so it is never out of date.</p>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Resource</th><th>Booked by</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for b in impact.bookings[:100] %}
+    <tr><td><a href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">#{{ b.booking_id }}</a></td>
+      <td>{{ b.booking_date|nice_date }}</td><td>{{ b.start_time }}–{{ b.end_time }}</td>
+      <td>{{ b.resource_name }}{% if b.booking_type == 'staff_event' %}<br><span class="muted">event: {{ b.event_title or 'Staff event' }}</span>{% endif %}</td>
+      <td>{{ b.full_name }}</td><td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if impact.count > 100 %}<p class="muted">…and {{ impact.count - 100 }} more.</p>{% endif %}
+  <form method="post" action="{{ action }}" class="actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for name, value in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="confirm" value="1">
+    <button class="danger" type="submit">Confirm and cancel {{ impact.count }} booking{{ '' if impact.count == 1 else 's' }}</button>
+    <a href="{{ request.referrer or url_for('admin.availability') }}">Go back without changing anything</a>
+  </form>
+</section>
+{% endblock %}

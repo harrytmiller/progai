@@ -1,0 +1,27 @@
+{% extends "staff/base_staff.html" %}
+{% block staff %}
+<h1>Your events</h1>
+<p class="muted">Book a lab or classroom as an <em>event</em> on the <a href="{{ url_for('public.book') }}">booking page</a>; students then take places from the <a href="{{ url_for('public.events') }}">Events</a> page.</p>
+{% for row in rows %}{% set e = row.event %}
+<section class="panel">
+  <h2>{{ e.event_title or 'Staff event' }} · {{ e.booking_date|nice_date }} {{ e.start_time }}–{{ e.end_time }}</h2>
+  <p>{{ e.resource_name }} · {{ e.places_taken }} of {{ e.event_capacity }} places taken · {{ e.reason }} · #{{ e.booking_id }}</p>
+  {% set going = row.attendees|selectattr('status', 'equalto', 'confirmed')|list %}
+  {% if going %}
+  <table class="data">
+    <thead><tr><th>Student number</th><th>Name</th><th>Email</th>{% if row.finished %}<th>Attendance</th>{% endif %}</tr></thead>
+    <tbody>{% for a in going %}<tr><td class="mono">{{ a.student_number }}</td><td>{{ a.student_name }}</td><td>{{ a.student_email }}</td>
+      {% if row.finished %}<td class="actions">{% if a.outcome %}<span class="badge status-{{ 'completed' if a.outcome == 'attended' else 'no_show' }}">{{ a.outcome }}</span>{% endif %}
+        {% for value, label in (('1', 'Attended'), ('0', 'Absent')) %}
+        <form method="post" action="{{ url_for('staff.event_attendance', booking_id=e.booking_id, attendee_id=a.attendee_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="attended" value="{{ value }}">
+          <button class="secondary small" type="submit" aria-label="{{ label }}: {{ a.student_name }}">{{ label }}</button></form>
+        {% endfor %}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No one has signed up yet.</p>{% endif %}
+</section>
+{% else %}
+<p class="muted">You have no upcoming events.</p>
+{% endfor %}
+{% endblock %}

@@ -5,6 +5,67 @@ the tests that prove it. Every bug was first reproduced by a failing "probe" tes
 probe now has a permanent regression test. Read this before Q&A: for every change you should
 be able to say **what the problem was, why it mattered, and how you know it's fixed**.
 
+## Round 5 (29 November 2026): device days and limits, requests everywhere, notifications
+
+| Area | Before | After | Tests |
+|---|---|---|---|
+| Device availability | none to set: any day 09:00-16:00 | an admin ticks each device's **collection days** (or every unit of that kind at once); collection and return at any time **09:00-16:00 on those days**; a new device has none (schema v11, `device_days`; an upgrade gives existing devices every day, as before); removing a day previews, then cancels the loans it breaks; the resource list shows each device's days | `test_round5.py` (collection days) |
+| Devices at a time | no limit | **students one** (a firm limit; a device still out and overdue counts until returned); **staff three**, a 4th is a request an admin approves (settings `student_max_devices`, `staff_max_devices`); extensions can't run a student's loan into their next one | `test_students_have_one_device_at_a_time`, `test_staff_have_three_devices_and_ask_an_admin_for_more` |
+| Requests | extra study-room appointments only; an approved request could be moved to any time | also **another device** (staff, on the book page and for guests); a request within the allowance after all is simply booked; an approved request can't be moved (a new time is a new request); undecided device requests are withdrawn at their start like room requests | `test_staff_over_the_limit_are_offered_a_request_on_the_booking_page`, `test_an_undecided_device_request_is_withdrawn_when_it_starts` |
+| Guests | couldn't extend a loan or appeal (no account page) | extension and appeal from the booking's link; emails link there | `test_a_guest_asks_for_an_extension_from_their_booking_link`, `test_a_guest_appeals_from_their_booking_link` |
+| Suspensions | an admin's suspension couldn't be appealed; lifting it told nobody | appealable (approval lifts it); suspend and lift are audited service actions that email the person; admins can't suspend themselves | `test_an_admin_suspension_is_told_appealable_and_lifted_by_the_appeal` |
+| Notifications | no email on collection, return, registration, password / two-step changes or lockout; admins weren't told what was waiting | emails for all of these, and to admins for every new request, extension and appeal (setting `admin_request_alerts`); every kind is listed in `NOTIFICATION_TYPES` and a test checks the code sends no other | `test_every_notification_kind_is_catalogued`, `test_collection_and_return_are_confirmed_by_email`, `test_a_lockout_is_reported_to_the_account_holder_once_a_day` |
+| Codes (OTP) | registration and guest bookings already needed an emailed 6-digit code | unchanged (hashed, 15 minutes, 5 tries, 3 per address and 10 per client per 15 minutes); the code page now says where the email goes when no mail server is set up (the server console and Admin > Outbox) | `test_registration_is_confirmed_by_code_and_then_welcomed` |
+| Bugs | with `computer_request_auto_release` on, housekeeping crashed on any pending non-computer request; the device search missed a unit booked in the middle of a multi-day loan; a requested return time wasn't checked against desk hours; recurring series could book devices past every loan rule; the waiting list accepted things the person couldn't book | all fixed | `test_auto_release_only_releases_computer_requests`, `test_a_unit_booked_in_the_middle_of_a_loan_is_not_offered`, `test_an_extension_ends_on_a_collection_day_in_desk_hours`, `test_devices_cannot_repeat_as_a_recurring_series`, `test_the_waiting_list_is_only_for_what_the_person_could_book` |
+| Seed and setup | `seed.py` ignored `BOOKING_DB`; a running server made `--reset` crash on Windows; files read with the system encoding | `BOOKING_DB` is used by both (relative paths inside the project folder); a clear message when the database is in use; UTF-8 everywhere (`.env` saved with a BOM works); demo devices Monday-Friday, loans ending on weekdays, a staff request for a 4th device | `test_seeding_works_from_another_folder_and_uses_booking_db`, `test_the_week_ahead_never_seeds_a_weekend_return`, `test_no_demo_student_has_two_devices_at_once` |
+| Unused code | `set_resource_active`, `get_closure`, `latest_to`, `passwords.configure`, `db.CATEGORIES` used only by tests or nothing | removed (tests use the real paths) | whole suite |
+| Confirmed by the owner (29 Nov) | three rules decided in round 5 | kept as the rules: students' one-device limit is firm (no request is offered, and it now holds when an admin books, moves or approves for a student too - an extension approval re-checks it); *at a time* means loans whose dates overlap (next week and the week after is fine); devices can't be booked as recurring bookings | `test_students_are_never_offered_a_request_for_a_second_device`, `test_an_admin_cannot_give_a_student_a_second_device`, `test_approving_an_extension_never_gives_a_student_two_devices`, `test_at_a_time_means_loans_whose_dates_overlap`, `test_devices_cannot_repeat_as_a_recurring_series` |
+
+## Round 4 (28 November 2026): availability set in admin; admin email; guests
+
+| Area | Before | After | Tests |
+|---|---|---|---|
+| Default availability | campus opening hours came built in (Mon-Sat); a room with no slots could be booked any time it was open | **nothing is available until an admin sets it**: a new database has every opening day closed and no slots; a room with no slots can't be booked. `seed.py` sets the demo's availability | `test_availability_rules.py` (default: nothing) |
+| Study rooms, labs, classrooms | slots inside the opening hours, up to 21:00; a 24-hour study room could be booked overnight | booked only in their admin-set slots, all **between 08:00 and 20:00** (the admin form and the database refuse others; schema v10); never overnight; the seed gives every room one-hour slots | `test_room_slots_can_only_be_set_between_8am_and_8pm`, `test_slots_cannot_overlap_or_leave_8_to_8_in_the_database`, `test_rooms_are_never_booked_overnight_or_after_8pm` |
+| Devices | collected and returned while the desk was open (campus hours, Sundays closed); a same-day loan was held to the 3-hour booking length | **no availability to set**: collected and returned between **09:00 and 16:00 on any day**; closures still apply; a loan of any length follows the 7-day loan rule | `test_devices_are_collected_and_returned_9_to_4_on_their_days`, `test_devices_are_available_on_the_days_an_admin_sets` (round 5: collection days), `test_a_same_day_loan_follows_the_loan_rule_not_a_length_limit` |
+| Opening hours | for everything | only for specialist equipment and support sessions (rooms and devices don't have their own any more); each resource's admin page shows how its availability is set | `test_rooms_and_devices_have_no_opening_hours_of_their_own`, `test_each_resource_page_shows_how_its_availability_is_set` |
+| Owner's admin account | - | `harrytmiller42@gmail.com` has a staff record in the demo data (S800003) and is listed in `.env.example`'s `ADMIN_EMAILS`: registering as staff with it makes an admin account | `test_the_owner_registers_as_staff_and_is_an_admin` |
+| Admin button | an "Admin" link among the menu links | a quiet **Admin** button, the same shape as *Log in*, in the top bar, and beside *Book a space* / *My bookings* on the home page, for admins only | `test_admins_get_a_quiet_admin_button_like_log_in_and_register` |
+| Guests | a staff guest moving a booking was checked as a student; a guest over the study-room allowance was told to ask for more but couldn't | the same rules as an account of their role everywhere, including moving a booking; a guest can send an extra-appointment request (the code page offers it; the same code works); registering keeps every guest booking (the guest record already held everything but a password) | `test_a_staff_guest_moves_a_lab_booking_under_staff_rules`, `test_guests_have_the_study_room_allowance_and_can_ask_for_more`, `test_registering_after_guest_bookings_shows_them_in_the_account` |
+
+## Round 3 (28 November 2026): full audit; admins from `.env`
+
+| Area | Before | After | Tests |
+|---|---|---|---|
+| Admin access | a stored `admin` role, a separate kind of account that couldn't book; the admin pages could make anyone an admin | **`ADMIN_EMAILS` in `.env`** decides it: members of staff whose email is listed, on an account linked to their staff record. They keep their staff access and book as staff; nothing in the database makes anyone an admin (schema v9 refuses the role). `.env.example` added; `seed.py` creates `.env`; `flask admins` shows each listed address's status; `create-admin` now makes a listed staff member's account | `test_admin_access.py` (43) |
+| Separation of duties | (admins couldn't book, so it didn't arise) | admins never decide about their own requests, extensions, appeals, bookings or account, nor book for themselves from the admin form; another admin does | `test_admin_access.py` |
+| Attendance | staff could mark their own booking attended | nobody records their own attendance | `test_nobody_records_whether_they_came_to_their_own_booking` |
+| Security | open redirect through control characters; server errors on hostile numbers; last-admin race; secret key file readable by others; line breaks in email subjects | all fixed (see `docs/SECURITY_AUDIT.md`, round 3) | `test_security_audit.py` (route-walking: every route, every visitor) |
+| Forgotten password | no reset | reset by emailed code, tied to the browser that asked, rate-limited, no account enumeration | `test_password_reset.py` |
+| Demo database | tested indirectly | the seeded directory people used end to end (register, guest booking, each role's pages, requests, events, loans, scheduled checks) | `test_demo_database.py` |
+| Database | role + ID pairs stored as text; `university_id`, attendee accounts and appeal emails copied | schema v8: role-specific foreign keys with the pairs generated, `university_id` generated, copies removed, foreign-key indexes added; v9: no stored admin role. Upgrades tested from the v7 fixture | `test_round2.py`, `test_admin_access.py` (upgrade) |
+| Event places | up to the room's capacity, so a full event held one more person than the room (the host) | below the room's capacity: at most capacity - 1, booked directly or hosted later | `test_event_places_stay_below_the_room_capacity_as_the_host_is_there` |
+| Final audit | links and redirects built from the request's Host header; six unused repository methods and two unused constants, a bulk status update that bypassed the state machine, and two validators that contradicted current rules (7-digit IDs, no bookings past midnight); the CI lint step failing (also on the original upload); a former admin account with no staff record could never be made an admin again; a settings label and the privacy policy describing the old rules | links and redirects use `APP_BASE_URL` or a path on this site; dead code removed with the 4 tests that only covered it; CI lint passes; `create-admin` links such an account to its staff record; wording corrected | `test_a_spoofed_host_header_never_reaches_links_or_redirects`, `test_create_admin_links_a_former_admin_account_after_the_upgrade` |
+| Loose ends | stale study-room requests and extensions stayed pending; rescheduling ignored loans and overnight bookings | requests nobody decided are declined when they start; extensions are withdrawn when the loan ends; rescheduling handles loans, study-room lengths and overnight bookings | `test_round2.py` |
+| Structure | `services/booking.py` 1,837 lines; `web/admin.py` 1,172 lines | the booking service split into modules it is built from (`common`, `noshows`, `resource_changes`, `waitlist`, `series`; one `BookingService` still); the admin routes split into a package by area (`bookings`, `requests`, `resources`, `people`, `system`; one blueprint) | whole suite unchanged |
+
+## Round 2 (28 November 2026): booking rules, slots, extensions, database tidy
+
+| Area | Before | After | Tests |
+|---|---|---|---|
+| Demo data | `seed.py` crashed on about 4 days in 10 (a randomly restricted student was used) | scenarios use people who can book; history gives each person at most one no-show; checked on 28 consecutive days | `test_phase1_db.py::test_seed_is_repeatable_and_consistent` |
+| Booking page | everyone saw every resource; refused only at Confirm | role first (guests choose student or staff), then only what that role books, by category; devices: type, then numbered unit with specs, then collection and return date and time | `test_routes.py::test_booking_page_changes_with_login`, `test_round2.py` |
+| Labs and classrooms | shown as "Computer lab" / "Classroom" | "Labs and Classrooms · Lab" or "· Classroom" on booking, account, admin and requests pages | `test_round2.py::test_labs_and_classrooms_say_which_they_are` |
+| Student / staff ID | one "Student number or staff ID" box | "Student number" or "Staff ID" by the role chosen (registration and guest booking) | `test_round2.py::test_registration_asks_for_a_staff_id_for_staff` |
+| Availability slots | opening hours only | admins set weekly slots per lab, classroom and study room (generate, add one, clear, remove); a booking is one or back-to-back slots; changes preview and cancel what they break | `test_round2.py` (slots) |
+| Study rooms | 30-minute steps, up to 3 h, 5 upcoming | 1 or 2 h a booking, 2 h a day (back to back allowed), 7 h a week; more is a request on Admin → Requests | `test_round2.py` (allowance) |
+| Events | chosen only when booking | also "Host an event" on a private lab or classroom booking later, places up to the room's capacity | `test_round2.py` (hosting) |
+| No-shows | 3 strikes, restricted until reviewed | warning email for one (or several on one day); two different days: 14-day suspension, upcoming bookings and event places cancelled, appeal; ends by itself | `test_attendance.py`, `test_phase2_lifecycle.py`, `test_round2.py` |
+| Device loans | same day | up to 7 days (Monday morning to the next Monday evening); extension requests (new time or open-ended with what ends it) | `test_round2.py` (devices) |
+| Admin | computer requests on Loans; appeals on their own tab | one **Requests & appeals** page (extra study-room appointments, computer requests, extensions, appeals) with a waiting count | `test_round2.py` (requests page) |
+| Database | stored copies of derivable values | schema v7 with none (see `docs/DATABASE.md`); upgrade from v6 tested on a seeded copy | `test_round2.py::test_v6_upgrade_...` |
+| Privacy | hedged ICO wording under a "draft" banner | states the ICO fee hasn't been paid and the portal isn't publicly accessible; lists the new data | `test_phase3_analytics_home.py::test_legal_pages` |
+
 ## Summary
 
 | Area | Before | After | Tests |
@@ -111,3 +172,45 @@ Rewritten: `schema.sql`, `db.py`, `repositories.py`, `validation.py`, `__init__.
 
 Old databases are upgraded automatically on start (a backup `bookings.db.bak-v0` is made
 first), but the simplest path is `python seed.py --reset`.
+
+## Phase 1: identity, database, security and the booking engine (26 Nov 2026)
+
+The full report, with the traceability matrix, is `docs/PHASE1_REPORT.md`. In short:
+
+- **Who someone is now comes from the university's records.** Registering or booking as a
+  guest needs role + student number / staff ID + email that match one directory record,
+  then a code sent to that address. Names, courses and departments are copied from the
+  record; nobody (not even an admin) can edit them in the app. Guest bookings are linked to
+  the account when the same person registers.
+- **Passwords use Argon2id**; old hashes are upgraded at the next login.
+- **New kinds of booking:** private and event bookings of labs/classrooms by staff (students
+  sign up to events), device loans (collection, return, days late; an overdue device blocks
+  new bookings), computer requests (approval, held until the start, released if unanswered).
+- **One booking engine:** every status change goes through one function that checks the
+  state machine, writes the audit log and keeps the no-show counter on the university record
+  correct. Errors have stable codes.
+- **No-show appeals** decided by admins; **restrictions** that also apply to guest bookings.
+- **Safer upgrades:** rows the new schema refuses are kept in a quarantine table and the
+  upgrade stops rather than lose data.
+- **Time zone bug fixed:** "now" is always UK time, even on a server set to UTC; clock-change
+  hours are refused.
+- Every admin action is in the audit log; the audit log can't be edited.
+
+## Round 5: architecture review and real-world risks (28 Nov 2026)
+
+What each review item and risk led to, with the tests that prove it, is in
+`docs/IMPLEMENTATION_REPORT.md` (*Round 5*); the load measurements are in
+`docs/TEST_REPORT.md` (*Load*). In one line each:
+
+* **Permissions**: one owner per rule in `permissions.py`, used by pages and services alike.
+* **Structure**: `web/reporting.py` (shared), `services/availability.py` (read-only) and
+  `services/devices.py` split out of the big modules; callers unchanged.
+* **Busy periods**: writers queue instead of racing; 0 errors at 4,000 simultaneous
+  students (171 before).
+* **Outages**: email retries are spaced over 2.5 hours instead of being used up in
+  seconds; late codes still work, stale ones aren't sent; admins and monitors are told.
+* **Devices**: a late return can be solved by moving the next booking; a hold just after
+  48 hours works whether or not the job has run.
+* **People**: directory corrections flow to accounts; a student who becomes staff keeps
+  their account.
+* **Overnight**: 22:00-02:00 where a room is open round the clock.

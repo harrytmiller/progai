@@ -74,6 +74,19 @@ def register_error_handlers(app):
                         "or a time that is already taken). Go back, refresh and try again.",
         ), 409
 
+    @app.errorhandler(sqlite3.OperationalError)
+    def database_busy(err):
+        """Writers already queue for the write lock (db.LOCK_WAIT_SECONDS); if it is
+        still busy after that, ask the person to retry instead of failing."""
+        if "locked" not in str(err) and "busy" not in str(err):
+            return unexpected_error(err)
+        log.warning("Database busy (reference %s): %s", g.get("request_id"), err)
+        response = render_template(
+            "error.html", code=503, name="Busy right now",
+            description="The booking system is busy. Nothing was changed - please try again "
+                        "in a few seconds.", reference=g.get("request_id"))
+        return response, 503, {"Retry-After": "5"}
+
     @app.errorhandler(Exception)
     def unexpected_error(err):
         if isinstance(err, HTTPException):

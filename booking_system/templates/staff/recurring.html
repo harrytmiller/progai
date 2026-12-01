@@ -17,10 +17,10 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="form_token" value="{{ form_token() }}">
   {% if can('manage_bookings') %}
-  <label>For someone else <span class="hint">University ID (blank = you)</span><input name="university_id" value="{{ form.get('university_id', '') }}" pattern="\d{7}" inputmode="numeric"></label>
+  <label>For someone else <span class="hint">University ID (blank = you)</span><input name="university_id" value="{{ form.get('university_id', '') }}" maxlength="20" autocapitalize="characters"></label>
   {% endif %}
   <label>Resource<select name="resource_id" required>
-    {% for r in resources %}<option value="{{ r.resource_id }}" {% if form.get('resource_id')|string == r.resource_id|string %}selected{% endif %}>{{ r.name }} ({{ r.resource_type }}, up to {{ r.capacity }})</option>{% endfor %}
+    {% for r in resources %}<option value="{{ r.resource_id }}" {% if form.get('resource_id')|string == r.resource_id|string %}selected{% endif %}>{{ r.name }} ({{ kind_label(r) }}, up to {{ r.capacity }})</option>{% endfor %}
   </select></label>
   <label>First date<input type="date" name="first_date" min="{{ today.isoformat() }}" value="{{ form.get('first_date', '') }}" required></label>
   <label>Start<input type="time" name="start_time" step="1800" value="{{ form.get('start_time', '') }}" required></label>

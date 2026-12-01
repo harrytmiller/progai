@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Host an event · Campus Resource Booking{% endblock %}
+{% block main_class %}page narrow{% endblock %}
+{% block content %}
+<h1>Host an event in {{ booking.resource_name }}</h1>
+<dl class="booking-summary card">
+  <div><dt>Booking</dt><dd>#{{ booking.booking_id }} · {{ kind_label(booking) }}</dd></div>
+  <div><dt>When</dt><dd>{{ booking.booking_date|nice_date }} {{ booking.start_time }}–{{ booking.end_time }}</dd></div>
+  <div><dt>Room holds</dt><dd>{{ booking.capacity }} people</dd></div>
+</dl>
+<form method="post" class="card stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="muted">Students will see the event on the Events page and can take a place, first come first served, up to the number you set. You'll see who signed up and record who came.</p>
+  <label>Event title<input name="event_title" maxlength="120" required value="{{ form.get('event_title', '') }}"></label>
+  <label><span>Places <span class="hint">up to {{ booking.capacity - 1 }}: the room holds {{ booking.capacity }}, including you</span></span>
+    <input type="number" name="event_capacity" min="1" max="{{ booking.capacity - 1 }}" required value="{{ form.get('event_capacity', '') }}" inputmode="numeric"></label>
+  <label><span>What the event is about <span class="hint">optional</span></span>
+    <textarea name="event_description" maxlength="2000" rows="3">{{ form.get('event_description', '') }}</textarea></label>
+  <button type="submit">Open it for sign-ups</button>
+</form>
+<p><a href="{{ url_for('account.account') }}">Back to your account</a></p>
+{% endblock %}

@@ -5,18 +5,25 @@
     page and a biro-blue accent, the materials of studying) · type Outfit + DM Mono (the
     dealt Schibsted pairing is not available offline; Outfit was the second deal) · buttons
     arrow · mark stack · footer dark · rhythm space. The hero picture is the product itself
-    as live HTML, filled from a real search. -#}
+    as live HTML, filled from a real search. Every number on this page is read live. -#}
 <section class="hero" aria-labelledby="hero-h" data-enter>
   <div class="wrap">
     <div>
       <h1 id="hero-h"><span class="line"><span>Book campus</span></span><span class="line"><span>learning spaces</span></span><span class="line"><span>in one place</span></span></h1>
-      <p class="lead" data-enter>Study rooms, computer labs, specialist kit and support sessions for students and staff. Choose a time and a group size, see every space that is free for the whole slot, and book it.</p>
+      <p class="lead" data-enter>The university's portal for labs and classrooms, study rooms and loanable devices. Students, staff and verified guests see what is free, book it under their university identity and manage it in one place.</p>
       <div class="hero-actions" data-enter="2">
+        {% if current_user %}
         <a class="button" href="{{ url_for('public.book') }}">Book a space</a>
-        {% if not current_user %}<a class="button secondary" href="{{ url_for('auth.login') }}">Log in</a>{% endif %}
+        <a class="button secondary" href="{{ url_for('account.account') }}">My bookings</a>
+        {% if is_admin(current_user) %}<a class="button secondary" href="{{ url_for('admin.dashboard') }}">Admin</a>{% endif %}
+        {% else %}
+        <a class="button" href="{{ url_for('auth.login') }}">Log in</a>
+        {% if registration_open() %}<a class="button secondary" href="{{ url_for('auth.register') }}">Register</a>{% endif %}
+        <a class="button secondary" href="{{ url_for('public.book') }}">Book as a guest</a>
+        {% endif %}
       </div>
       <dl class="hero-facts" data-enter="3">
-        <div><dt>Spaces to book</dt><dd>{{ resource_count }}</dd></div>
+        <div><dt>Resources</dt><dd>{{ resource_count }}</dd></div>
         <div><dt>Open today</dt><dd class="num">{% if today_hours %}{{ today_hours[0] }}–{{ today_hours[1] }}{% else %}Closed{% endif %}</dd></div>
         <div><dt>Book ahead</dt><dd>{{ limits.max_days }} days</dd></div>
       </dl>
@@ -35,7 +42,7 @@
           {% for r in sample %}
           <div class="mock-row{% if loop.first %} is-picked{% endif %}">
             <span class="mock-radio"></span>
-            <span><b>{{ r.name }}</b><small>{{ r.resource_type }} · {{ r.location }}</small></span>
+            <span><b>{{ r.name }}</b><small>{{ kind_label(r) }} · {{ r.location }}</small></span>
             <em>up to {{ r.capacity }}</em>
           </div>
           {% else %}
@@ -48,89 +55,88 @@
   </div>
 </section>
 
-<section class="home-section" aria-labelledby="how-h">
+<section class="home-section" aria-labelledby="avail-h">
   <div class="wrap">
-    <h2 id="how-h">Booking a space takes three steps. <span class="muted">No account needed.</span></h2>
-    <div class="steps-grid">
-      <div class="step">
-        <div class="step-visual" role="img" aria-label="A search for {{ sample_day.strftime('%A') }} at 10:00, one hour, two people">
-          <div class="frag-fields"><span>{{ sample_day.strftime('%a') }} {{ sample_day.day }} {{ sample_day.strftime('%b') }}</span><span class="num">10:00</span><span>1h</span><span>2 people</span></div>
-          <p class="frag-note"><b class="num">{{ sample|length }}</b> spaces free for the whole hour</p>
-        </div>
-        <span class="step-n">01</span>
-        <h3>Free-space search</h3>
-        <p>Pick the date, start time, length and number of people. Every space free for the whole period is listed, with step-free spaces marked.</p>
-      </div>
-      <div class="step">
-        <div class="step-visual" role="img" aria-label="A confirmed booking with its reference number">
-          <div class="frag-receipt">
-            <span class="badge status-confirmed">Confirmed</span>
-            <b>{{ sample[0].name if sample else 'Library Study Room 2' }}</b>
-            <span class="num">{{ sample_day.strftime('%a') }} {{ sample_day.day }} {{ sample_day.strftime('%b') }} · 10:00–11:00</span>
-          </div>
-        </div>
-        <span class="step-n">02</span>
-        <h3>Booking reference</h3>
-        <p>Choose a space and give a reason. With an account it is booked at once; as a guest, confirm with the code we email you.</p>
-      </div>
-      <div class="step">
-        <div class="step-visual" role="img" aria-label="A check-in button, open until {{ checkin }} minutes after the start">
-          <div class="frag-checkin">
-            <span>Starts <b class="num">10:00</b><br><span class="muted">Check in until <span class="num">10:{{ '%02d'|format(checkin) }}</span></span></span>
-            <span class="frag-btn">Check in</span>
-          </div>
-        </div>
-        <span class="step-n">03</span>
-        <h3>Arrival check-in</h3>
-        <p>Check in from {{ checkin }} minutes before the start. Plans changed? Cancel, and the space goes to the next person waiting.</p>
-      </div>
-    </div>
+    <h2 id="avail-h">What is free. <span class="muted">Read from the live timetable.</span></h2>
+    <p class="muted">The Learning Resources team runs {{ resource_count }} resources in {{ type_count }} types. <strong>Free now</strong> means open and not booked or out on loan for the current {{ slot }}-minute slot{% if not open_now %} (everything is closed right now){% endif %}; <strong>free {{ later_label }}</strong> is for booking ahead.</p>
+    <table class="data">
+      <thead><tr><th>Category</th><th>Resources</th><th>Free now</th><th>Free {{ later_label }}</th><th>Who books</th></tr></thead>
+      <tbody>
+      {% for c in availability %}
+      <tr><th scope="row">{{ c.label }}</th><td>{{ c.total }}</td><td>{{ c.now }}</td><td>{{ c.later }}</td><td>{{ c.who }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
 
-<section class="home-section" aria-labelledby="rules-h">
+<section class="home-section" aria-labelledby="how-h" id="how-it-works">
   <div class="wrap">
-    <h2 id="rules-h">Fair-use rules keep spaces free. <span class="muted">The same for every student.</span></h2>
-    <div class="split">
+    <h2 id="how-h">How it works</h2>
+    <ol class="steps-grid steps-5">
+      <li class="step"><span class="step-n">01</span><h3>Verify who you are</h3><p>Log in, register with your student number or staff ID and university email, or book as a guest with the same details and a code we email you. Everything is checked against the university record.</p></li>
+      <li class="step"><span class="step-n">02</span><h3>Pick an eligible resource</h3><p>You only see what your role may book: study rooms for students, labs and classrooms for staff, devices for both.</p></li>
+      <li class="step"><span class="step-n">03</span><h3>Choose a free period</h3><p>Pick the date, start, length and group size. Only times that are free for the whole period are offered: rooms in their set slots ({{ room_hours[0] }}–{{ room_hours[1] }}), devices collected and returned {{ desk_hours[0] }}–{{ desk_hours[1] }}.</p></li>
+      <li class="step"><span class="step-n">04</span><h3>Confirm, or request</h3><p>Most bookings are confirmed at once. A computer is a request: the team approves or declines it, and it is held for you meanwhile.</p></li>
+      <li class="step"><span class="step-n">05</span><h3>Manage it</h3><p>Check in when you arrive, add it to your calendar, move or cancel it before it starts. Guests use the private link in their email.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="home-section" aria-labelledby="roles-h" id="booking-rules">
+  <div class="wrap">
+    <h2 id="roles-h">Booking rules by role</h2>
+    <div class="grid3">
+      <div class="panel"><h3>Students</h3><p>Study rooms and physical devices. Up to {{ limits.max_active }} upcoming bookings, {{ limits.max_days }} days ahead, {{ limits.max_minutes // 60 }}{% if limits.max_minutes % 60 %}h {{ limits.max_minutes % 60 }}m{% else %} hours{% endif %} at a time. Take a place at staff events in labs and classrooms.</p></div>
+      <div class="panel"><h3>Staff</h3><p>Labs and classrooms, privately or as an event students can sign up to (you set the places and record who came), and physical devices. Up to {{ staff_limits.max_days }} days ahead.</p></div>
+      <div class="panel"><h3>Verified guests</h3><p>Students and staff without an account book the same things as with one, after confirming a code sent to their university email. Register later and the bookings move into the account.</p></div>
+    </div>
+    <p class="muted small-text">Administrators manage the system and book on someone's behalf with their university ID; they don't book for themselves. Nobody can hold two overlapping room bookings or event places.</p>
+  </div>
+</section>
+
+<section class="home-section" aria-labelledby="dev-h" id="devices">
+  <div class="wrap">
+    <h2 id="dev-h">Booking a device</h2>
     <dl class="rules">
-      <div><dt>Book up to</dt><dd>{{ limits.max_days }} days ahead</dd></div>
-      <div><dt>Longest single booking</dt><dd>{{ limits.max_minutes // 60 }}{% if limits.max_minutes % 60 %}h {{ limits.max_minutes % 60 }}m{% else %} hours{% endif %}</dd></div>
-      <div><dt>Upcoming bookings at once</dt><dd>{{ limits.max_active }}</dd></div>
-      <div><dt>Check-in window</dt><dd>±{{ checkin }} minutes</dd></div>
-      <div><dt>Missed bookings before a pause</dt><dd>{{ max_no_shows }} in {{ no_show_window }} days</dd></div>
-      <div><dt>Spaces of every kind</dt><dd>{{ resource_count }} in {{ type_count }} types</dd></div>
+      <div><dt>Cameras, audio kits and other devices</dt><dd>Confirmed at once; choose the type, then the unit (#1, #2…).</dd></div>
+      <div><dt>Computers</dt><dd>Need approval; the computer is reserved while the team decides.</dd></div>
+      <div><dt>At a time</dt><dd>Students: {{ 'one device' if student_devices == 1 else student_devices ~ ' devices' }} at a time. Staff: up to {{ staff_devices }} at a time, and can ask for more.</dd></div>
+      <div><dt>Collection</dt><dd>From the desk at the start, on the device's collection days (set by the team), between {{ desk_hours[0] }} and {{ desk_hours[1] }} (returns too). A reminder after {{ collect_remind }} hours; not collected after {{ collect_release }} hours, it is released and counts as a no-show.</dd></div>
+      <div><dt>Holds</dt><dd>If you can't come, the team can keep it for you a few days, unless someone else has booked it.</dd></div>
+      <div><dt>Returns</dt><dd>A reminder the day before it is due, then one each day it is late. Days late are recorded.</dd></div>
     </dl>
-    <div class="split-visual" role="img" aria-label="How the rules appear in the app: a missed-booking counter on the account page and a message when a limit is reached">
-      <div class="frag-panel">
-        <span class="frag-label">Attendance</span>
-        <p><b>1 of {{ max_no_shows }} missed bookings</b> in the last {{ no_show_window }} days.</p>
-      </div>
-      <p class="flash flash-error">Bookings can be made up to {{ limits.max_days }} days in advance.</p>
-      <p class="flash flash-success">Booked Library Study Room 2 on {{ sample_day.strftime('%a') }} {{ sample_day.day }} {{ sample_day.strftime('%b') }} 10:00–11:00. Please check in when you arrive.</p>
-    </div>
-    </div>
   </div>
 </section>
 
-<section class="home-section" aria-labelledby="data-h">
+<section class="home-section" aria-labelledby="noshow-h" id="no-shows">
   <div class="wrap">
-    <h2 id="data-h" class="sr">Your data</h2>
     <div class="split">
       <div>
-        <p class="statement">Your bookings stay yours. The Learning Resources team sees the timetable, reports show counts, and deleting your account erases your details.</p>
-        <div class="statement-follow">
-          <a class="button" href="{{ url_for('public.book') }}">Book a space</a>
-          {% if not current_user and registration_open() %}<a class="button secondary" href="{{ url_for('auth.register') }}">Create an account</a>{% endif %}
-        </div>
+        <h2 id="noshow-h">No-shows and appeals</h2>
+        <p>A no-show is a booking you didn't check in to (or cancel), an event place you didn't attend, or a device you didn't collect. Each counts once, on your university record, whether you booked with an account or as a guest.</p>
+        <p>Your first no-show (or several on the same day) gets a warning email.{% if ban_days %} No-shows on <strong>two different days</strong> suspend booking for {{ ban_days }} days, and your upcoming bookings and event places are cancelled.{% else %} No-shows don't suspend booking at the moment.{% endif %} If you had a good reason, appeal from your account page: an administrator reviews it, and if it is approved your no-shows stop counting and the suspension is lifted straight away. A no-show corrected by staff stops counting straight away.</p>
       </div>
-      <div class="split-visual" role="img" aria-label="An erased account in the admin view: the name and ID are gone, the anonymous booking history remains">
+      <div class="split-visual" role="img" aria-label="How it looks on the account page: a no-show counter">
         <div class="frag-panel">
-          <span class="frag-label">Account deleted</span>
-          <p class="frag-person"><b>Deleted user</b><span class="mono">ANON128 · deleted-128@invalid</span></p>
-          <div class="frag-counts"><span><b class="num">14</b> completed</span><span><b class="num">1</b> no-show</span><span><b class="num">2</b> cancelled</span></div>
+          <span class="frag-label">Attendance</span>
+          <p><b>1 no-show</b> counted - warning sent.</p>
         </div>
+        <p class="flash flash-success">Booked Library Study Room 2 on {{ sample_day.strftime('%a') }} {{ sample_day.day }} {{ sample_day.strftime('%b') }} 10:00–11:00. Please check in when you arrive.</p>
       </div>
     </div>
+  </div>
+</section>
+
+<section class="home-section" aria-labelledby="faq-h" id="faq">
+  <div class="wrap">
+    <h2 id="faq-h">Questions</h2>
+    <details class="panel"><summary>Do I need an account?</summary><p>No. Book as a guest with your student number or staff ID and university email; we email you a code to confirm it is you. An account keeps all your bookings in one place.</p></details>
+    <details class="panel"><summary>Why can't I see labs and classrooms?</summary><p>Staff book them. Students take places at staff events instead, on the <a href="{{ url_for('public.events') }}">Events</a> page.</p></details>
+    <details class="panel"><summary>What if a space is closed after I book it?</summary><p>If a resource has to close or its hours change, the booking is cancelled, you are told why, and it never counts as a no-show.</p></details>
+    <details class="panel"><summary>How do I add a booking to my calendar?</summary><p>Each confirmed booking has "Download calendar file" and "Add to Google Calendar" links, on your account page and in the confirmation email.</p></details>
+    <details class="panel"><summary>What happens to my data?</summary><p>See the <a href="{{ url_for('public.privacy_policy') }}">privacy policy</a>: what is kept, why, for how long, and your rights.</p></details>
+    <details class="panel"><summary>Who do I contact?</summary><p>{% if support_contact %}The Learning Resources team: {{ support_contact }}.{% else %}The Learning Resources team, through the university's usual support channels.{% endif %}</p></details>
   </div>
 </section>
 {% endblock %}

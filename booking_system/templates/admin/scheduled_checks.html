@@ -1,0 +1,40 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Scheduled checks</h1>
+<p class="muted">Reminders, attendance and completion, the 24-hour device reminder and 48-hour release, return and overdue reminders, the waiting list, data retention and clean-up. They run by themselves (from cron, or at most every few minutes from normal use); this runs the same checks now. Running twice never sends anything twice.</p>
+<form method="post" class="actions">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit">Run Scheduled Checks Now</button>
+</form>
+{% set last = runs|selectattr('status', 'ne', 'skipped')|first %}
+{% if last %}
+<section class="panel" aria-labelledby="last-h">
+  <h2 id="last-h">Last run #{{ last.run_id }} <span class="muted">({{ last.trigger }}, {{ last.started_at|local_time }})</span></h2>
+  <dl class="rules">
+    <div><dt>Status</dt><dd>{{ last.status }}</dd></div>
+    <div><dt>Bookings evaluated</dt><dd>{{ last.summary.bookings_evaluated or 0 }}</dd></div>
+    <div><dt>Reminders queued</dt><dd>{{ last.summary.reminders_queued or 0 }}</dd></div>
+    <div><dt>Devices released</dt><dd>{{ last.summary.devices_released or 0 }}</dd></div>
+    <div><dt>Appointments completed</dt><dd>{{ last.summary.completed or 0 }}</dd></div>
+    <div><dt>No-shows recorded</dt><dd>{{ last.summary.no_shows or 0 }}</dd></div>
+    <div><dt>Restrictions applied</dt><dd>{{ last.summary.restrictions_applied or 0 }}</dd></div>
+    <div><dt>Errors</dt><dd>{{ (last.summary.errors or [])|length }}</dd></div>
+  </dl>
+  {% if last.summary.errors %}<p class="flash flash-error">{{ last.summary.errors|join('; ') }}</p>{% endif %}
+  <p class="muted small-text">Checks executed: {{ (last.summary.checks or [])|join(', ') }}.</p>
+</section>
+{% endif %}
+<h2>Recent runs</h2>
+<table class="data">
+  <thead><tr><th>#</th><th>Started</th><th>Finished</th><th>Trigger</th><th>Status</th><th>Summary</th></tr></thead>
+  <tbody>
+  {% for r in runs %}
+  <tr><td>{{ r.run_id }}</td><td>{{ r.started_at|local_time }}</td><td>{{ r.finished_at|local_time if r.finished_at else '—' }}</td>
+    <td>{{ r.trigger }}</td><td>{{ r.status }}</td>
+    <td class="small-text">{% if r.status == 'skipped' %}{{ r.summary.reason }}{% else %}{{ r.summary.bookings_evaluated or 0 }} evaluated · {{ r.summary.reminders_queued or 0 }} reminders · {{ r.summary.devices_released or 0 }} released{% endif %}</td></tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">No runs yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

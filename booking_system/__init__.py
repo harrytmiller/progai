@@ -3,23 +3,65 @@
 import logging
 import os
 import secrets
+import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from dotenv import load_dotenv
 from flask import Flask, abort, g, request, session
 
-from .db import connect, init_db
+from .calendar import google_calendar_url, has_calendar
+from .context import request_id_var
+from .db import CATEGORY_LABELS, connect, init_db, transaction
+from .errors import configure_logging, new_request_id, register_error_handlers
+from .permissions import configure_admins, is_admin, parse_admin_emails
+from .repositories import (
+    EmailRepository,
+    NotificationRepository,
+    SettingsRepository,
+    UserRepository,
+)
+from .services.common import DESK_HOURS, ROOM_HOURS
 from .services.housekeeping import Housekeeping
 from .services.mail import deliver_pending
-from .errors import configure_logging, new_request_id, register_error_handlers
-from .repositories import NotificationRepository, SettingsRepository, UserRepository
+from .services.scheduler import run_scheduled_checks
+from .timeutil import institution_tz_name, make_clock, utc_text_to_local
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+ENV_FILE = BASE_DIR / ".env"
 log = logging.getLogger("booking")
 
 CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'self'; "
                            "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; "
                            "base-uri 'self'; object-src 'none'")
+
+
+def load_env_file(path=None):
+    """Read settings from the .env file next to the app (KEY=value lines, see
+    .env.example). A variable already set in the real environment wins over
+    the file. Only a real start-up reads it: create_app() with no test config."""
+    path = Path(path or ENV_FILE)
+    if path.is_file():       # utf-8-sig: a .env saved by Windows Notepad may start with a BOM
+        load_dotenv(path, override=False, encoding="utf-8-sig")
+        return True
+    return False
+
+
+def database_path():
+    """BOOKING_DB, or bookings.db in the project folder. A relative BOOKING_DB is
+    inside the project folder too, so the app and seed.py use the same file
+    wherever they are started from."""
+    path = Path(os.environ.get("BOOKING_DB") or "bookings.db")
+    return path if path.is_absolute() else BASE_DIR / path
+
+
+def _log_path():
+    """BOOKING_LOG ("" = no log file), or logs/app.log in the project folder."""
+    value = os.environ.get("BOOKING_LOG")
+    if value == "":
+        return ""
+    path = Path(value or "logs/app.log")
+    return str(path if path.is_absolute() else BASE_DIR / path)
 
 
 def debug_enabled():
@@ -34,10 +76,13 @@ def _secret_key(path):
         return os.environ["SECRET_KEY"]
     path = Path(path)
     if path.exists():
-        return path.read_text().strip()
+        return path.read_text(encoding="utf-8").strip()
     path.parent.mkdir(parents=True, exist_ok=True)
     key = secrets.token_hex(32)
-    path.write_text(key)
+    # readable by the server's own user only (it signs every session cookie)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(key)
     return key
 
 
@@ -47,41 +92,106 @@ def _maybe_housekeep(app):
     job = Housekeeping(g.db, app.config["CLOCK"], app.config["BASE_URL"])
     try:
         if job.due(app.config["HOUSEKEEPING_INTERVAL_MINUTES"]):
-            job.run()
+            run_scheduled_checks(g.db, app.config["CLOCK"], app.config["BASE_URL"],
+                                 trigger="request")
     except Exception:
         log.exception("Housekeeping failed")
 
 
+ENVIRONMENTS = ("development", "test", "production")
+
+
+def _smtp_secure():
+    """SMTP_SECURE: ssl (implicit TLS, port 465), starttls, or none. The older
+    SMTP_STARTTLS=1 still means starttls."""
+    value = (os.environ.get("SMTP_SECURE") or "").strip().lower()
+    if value in ("ssl", "tls_implicit", "implicit"):
+        return "ssl"
+    if value in ("starttls", "1", "true", "yes") or os.environ.get("SMTP_STARTTLS") == "1":
+        return "starttls"
+    return "none"
+
+
+def _check_production(app):
+    """Refuse to start in production with settings that are only safe for a demo."""
+    problems = []
+    if not os.environ.get("SECRET_KEY"):
+        problems.append("SECRET_KEY must be set in the environment")
+    if app.config["MAIL_BACKEND"] != "smtp":
+        problems.append("MAIL_BACKEND must be 'smtp' (the console backend only logs emails)")
+    if not app.config["SESSION_COOKIE_SECURE"]:
+        problems.append("SESSION_COOKIE_SECURE=1 is required (HTTPS only)")
+    if not (os.environ.get("APP_BASE_URL") or os.environ.get("BASE_URL")):
+        problems.append("APP_BASE_URL must be set (links in emails)")
+    if problems:
+        raise RuntimeError("Unsafe production configuration: " + "; ".join(problems))
+
+
 def create_app(config=None):
+    if config is None:          # a real start-up (tests pass their own config)
+        load_env_file()
     app = Flask(__name__)
     app.config.update(
-        DATABASE=os.environ.get("BOOKING_DB", str(BASE_DIR / "bookings.db")),
+        APP_ENV=os.environ.get("APP_ENV", "development"),
+        # Who can open the admin pages: members of staff whose email is listed
+        # here (comma-separated), on an account linked to their staff record.
+        ADMIN_EMAILS=os.environ.get("ADMIN_EMAILS", ""),
+        DATABASE=str(database_path()),
         SECRET_KEY_FILE=str(BASE_DIR / "instance" / "secret_key"),
         CSRF_ENABLED=True,
-        CLOCK=datetime.now,  # tests swap this for a fixed time
+        INSTITUTION_TZ=institution_tz_name(),
+        CLOCK=None,          # the institution's local time; tests swap in a fixed clock
+        # Behind a reverse proxy, how many proxies to trust for the client address
+        # (rate limits are per client). 0 = never trust X-Forwarded-For.
+        TRUST_PROXY_HOPS=int(os.environ.get("TRUST_PROXY_HOPS", "0")),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
-        LOG_FILE=os.environ.get("BOOKING_LOG", str(BASE_DIR / "logs" / "app.log")),
-        BASE_URL=os.environ.get("BASE_URL", "http://127.0.0.1:5000"),  # used in email links
+        LOG_FILE=_log_path(),
+        # Links in emails and calendar files (APP_BASE_URL, or the older BASE_URL)
+        BASE_URL=os.environ.get("APP_BASE_URL") or os.environ.get("BASE_URL",
+                                                                  "http://127.0.0.1:5000"),
         MAIL_BACKEND=os.environ.get("MAIL_BACKEND", "console"),   # console | smtp
-        MAIL_SENDER=os.environ.get("MAIL_SENDER", "bookings@uni.example"),
+        MAIL_SENDER=os.environ.get("SMTP_FROM") or os.environ.get("MAIL_SENDER",
+                                                                  "bookings@uni.example"),
         SMTP_HOST=os.environ.get("SMTP_HOST", "localhost"),
         SMTP_PORT=int(os.environ.get("SMTP_PORT", "25")),
         SMTP_USER=os.environ.get("SMTP_USER"),
         SMTP_PASSWORD=os.environ.get("SMTP_PASSWORD"),
-        SMTP_STARTTLS=os.environ.get("SMTP_STARTTLS") == "1",
+        SMTP_SECURE=_smtp_secure(),
+        # Shown on public pages only when set (never invented): see docs/DEPLOYMENT_GUIDE.md
+        SUPPORT_CONTACT=os.environ.get("SUPPORT_CONTACT", "").strip(),
+        DATA_CONTROLLER=os.environ.get("DATA_CONTROLLER", "").strip(),
+        DPO_CONTACT=os.environ.get("DPO_CONTACT", "").strip(),
         DELIVER_EMAIL_AFTER_REQUEST=True,
         HOUSEKEEPING_ON_REQUEST=True,       # run housekeeping at most every few minutes
         HOUSEKEEPING_INTERVAL_MINUTES=5,
     )
     if config:
         app.config.update(config)
+    if app.config["APP_ENV"] not in ENVIRONMENTS:
+        raise RuntimeError(f"APP_ENV must be one of {', '.join(ENVIRONMENTS)}")
+    try:
+        app.config["ADMIN_EMAILS"] = parse_admin_emails(app.config["ADMIN_EMAILS"])
+    except ValueError as err:
+        raise RuntimeError(f"ADMIN_EMAILS: {err}") from None
+    configure_admins(app.config["ADMIN_EMAILS"])
+    if app.config["APP_ENV"] == "production":
+        _check_production(app)
+    if app.config["TRUST_PROXY_HOPS"]:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        hops = app.config["TRUST_PROXY_HOPS"]
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops)
+    if app.config["CLOCK"] is None:
+        app.config["CLOCK"] = make_clock(app.config["INSTITUTION_TZ"])
     if not app.config.get("SECRET_KEY"):
         app.config["SECRET_KEY"] = _secret_key(app.config["SECRET_KEY_FILE"])
 
     configure_logging(app)
+    if not app.config["ADMIN_EMAILS"]:
+        log.warning("ADMIN_EMAILS is empty, so nobody can open the admin pages. List the "
+                    "admins' staff email addresses in .env (see .env.example).")
     conn = connect(app.config["DATABASE"])
     try:
         init_db(conn)
@@ -91,8 +201,9 @@ def create_app(config=None):
     @app.before_request
     def load_request_state():
         g.request_id = new_request_id()
+        request_id_var.set(g.request_id)          # recorded in the audit log
         if request.endpoint == "static":
-            return None
+            return
         g.db = connect(app.config["DATABASE"])
         g.user = None
         if "user_id" in session:
@@ -110,7 +221,7 @@ def create_app(config=None):
                 abort(400, "Your form expired. Go back, refresh the page and try again.")
         if app.config["HOUSEKEEPING_ON_REQUEST"]:
             _maybe_housekeep(app)
-        return None
+        return
 
     @app.after_request
     def deliver_email(response):
@@ -130,6 +241,9 @@ def create_app(config=None):
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if app.config["SESSION_COOKIE_SECURE"]:     # served over HTTPS: browsers keep to HTTPS
+            response.headers.setdefault("Strict-Transport-Security",
+                                        "max-age=31536000; includeSubDomains")
         if g.get("user"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
@@ -154,40 +268,76 @@ def create_app(config=None):
         def registration_open():
             return SettingsRepository(g.db).get_bool("registration_enabled")
 
+        def email_delayed():
+            """Mail is backing up (shown where people wait for a code). Global, so
+            it never reveals whether an email went to a particular address."""
+            return EmailRepository(g.db).health()["delayed"]
+
         def unread_notifications():
             user = g.get("user")
             return NotificationRepository(g.db).unread_count(user["user_id"]) if user else 0
 
-        return {"csrf_token": csrf_token, "form_token": form_token,
+        def kind_label(row):
+            """What a resource is, as people read it. Labs and classrooms always say
+            which they are: "Labs and Classrooms · Lab"."""
+            if row["category"] == "lab_classroom":
+                return f"{CATEGORY_LABELS['lab_classroom']} · {row['sub_type']}"
+            return row["resource_type"]
+
+        return {"csrf_token": csrf_token, "form_token": form_token, "kind_label": kind_label,
                 "current_user": g.get("user"), "registration_open": registration_open,
-                "unread_notifications": unread_notifications}
+                "unread_notifications": unread_notifications, "email_delayed": email_delayed,
+                "support_contact": app.config["SUPPORT_CONTACT"],
+                # the site's own address (APP_BASE_URL), never the request's Host header
+                "site_url": app.config["BASE_URL"].rstrip("/"),
+                "desk_hours": DESK_HOURS, "room_hours": ROOM_HOURS,
+                # running locally without a mail server: emails go to the console
+                "mail_to_console": app.config["MAIL_BACKEND"] != "smtp"
+                and app.config["APP_ENV"] != "production",
+                "category_labels": CATEGORY_LABELS}
 
     @app.template_filter("nice_date")
     def nice_date(value):
+        if value == "9999-12-31":           # an open-ended device loan's end
+            return "open-ended"
         try:
             return datetime.strptime(value, "%Y-%m-%d").strftime("%a %d %b %Y")
         except (TypeError, ValueError):
             return value
 
+    @app.template_filter("local_time")
+    def local_time(value):
+        """A UTC timestamp from the database, shown in the institution's time."""
+        return utc_text_to_local(value, app.config["INSTITUTION_TZ"])
+
     @app.template_filter("pct")
     def pct(value):
         return f"{value * 100:.0f}%"
 
+    app.jinja_env.globals.update(
+        has_calendar=has_calendar,
+        google_calendar_url=lambda booking: google_calendar_url(
+            booking, app.config["BASE_URL"], app.config["INSTITUTION_TZ"]))
+
     @app.context_processor
     def permission_helpers():
         from .permissions import can
-        return {"can": lambda permission: can(g.get("user"), permission)}
+        return {"can": lambda permission: can(g.get("user"), permission),
+                "is_admin": is_admin}
 
     @app.cli.command("housekeeping")
     def housekeeping_command():
         """Mark no-shows, send reminders, expire the waiting list, apply data retention."""
         db = connect(app.config["DATABASE"])
         try:
-            summary = Housekeeping(db, app.config["CLOCK"], app.config["BASE_URL"]).run()
+            summary = run_scheduled_checks(db, app.config["CLOCK"], app.config["BASE_URL"],
+                                           trigger="cli")
             sent = deliver_pending(db, app.config)
         finally:
             db.close()
         print(f"Housekeeping: {summary}, emails sent: {sent}")
+
+    register_admin_commands(app)
 
     from .web import account, admin, auth, public, staff
     app.register_blueprint(public.bp)
@@ -197,3 +347,186 @@ def create_app(config=None):
     app.register_blueprint(staff.bp)
     register_error_handlers(app)
     return app
+
+
+def register_admin_commands(app):
+    """Command-line tools for the people who run the system (flask --app run ...)."""
+    import csv
+
+    import click
+
+    from .passwords import hash_password
+    from .repositories import AuditRepository, DirectoryRepository
+    from .services.accounts import AccountService
+    from .validation import (
+        ValidationError,
+        validate_email,
+        validate_institutional_id,
+        validate_name,
+        validate_password,
+    )
+
+    @app.cli.command("import-directory")
+    @click.argument("csv_path", type=click.Path(exists=True, dir_okay=False))
+    @click.option("--role", type=click.Choice(["student", "staff"]), required=True)
+    @click.option("--update", is_flag=True,
+                  help="Also correct existing records (email, name, course/department).")
+    def import_directory(csv_path, role, update):
+        """Load institutional records from a CSV export (columns: institutional_id,
+        email, full_name, course|department). Existing records are left alone
+        unless --update; then a changed email or name is corrected (and the
+        linked account follows), and a clash with another record is reported."""
+        db = connect(app.config["DATABASE"])
+        added = existing = refused = updated = conflicts = 0
+        try:
+            directory = DirectoryRepository(db)
+            with open(csv_path, newline="", encoding="utf-8") as handle, transaction(db):
+                for line, row in enumerate(csv.DictReader(handle), start=2):
+                    try:
+                        number = validate_institutional_id(row.get("institutional_id"))
+                        email = validate_email(row.get("email"))
+                        name = validate_name(row.get("full_name"))
+                    except ValidationError as err:
+                        click.echo(f"line {line}: {err}", err=True)
+                        refused += 1
+                        continue
+                    extra = (row.get("course") if role == "student" else row.get("department"))
+                    extra = (extra or "").strip()
+                    if directory.add(role, number, email, name, extra):
+                        added += 1
+                        continue
+                    outcome = directory.update(role, number, email, name, extra) if update \
+                        else "same"
+                    if outcome == "conflict" or (outcome == "changed" and not UserRepository(
+                            db).follow_directory(role, number, email, name)):
+                        click.echo(f"line {line}: {email} is already used by another record "
+                                   "or account; check it by hand", err=True)
+                        conflicts += 1
+                    elif outcome == "changed":
+                        updated += 1
+                    else:
+                        existing += 1
+                AuditRepository(db).add("directory_imported", "directory", role, None,
+                                        {"added": added, "existing": existing,
+                                         "updated": updated, "conflicts": conflicts,
+                                         "refused": refused})
+        finally:
+            db.close()
+        click.echo(f"{added} added, {existing} already there (unchanged), {updated} updated, "
+                   f"{conflicts} to check by hand, {refused} refused.")
+
+    @app.cli.command("link-legacy-accounts")
+    def link_legacy_accounts():
+        """Link accounts made before identity checks to their directory record,
+        only where the role, ID and email all match exactly."""
+        db = connect(app.config["DATABASE"])
+        try:
+            linked = AccountService(db, app.config["CLOCK"]).link_legacy_accounts()
+        finally:
+            db.close()
+        click.echo(f"Linked {linked} account(s). Others stay as they are; check them in "
+                   "Admin > Users.")
+
+    @app.cli.command("create-admin")
+    @click.option("--email", required=True, help="their staff email, listed in ADMIN_EMAILS")
+    @click.option("--name", default=None, help="ignored: the name comes from the staff record")
+    @click.password_option()
+    def create_admin(email, name, password):
+        """Create the account of an admin listed in ADMIN_EMAILS, without waiting
+        for an emailed code (for the first admin, before email works). Admins
+        are staff: the account is linked to their staff record. Admin access
+        itself only ever comes from ADMIN_EMAILS. No default password exists."""
+        try:
+            email = validate_email(email)
+        except ValidationError as err:
+            raise click.ClickException(str(err)) from None
+        if email not in app.config["ADMIN_EMAILS"]:
+            raise click.ClickException(f"{email} isn't in ADMIN_EMAILS. Add it to .env (that "
+                                       "list decides who is an admin), then run this again.")
+        db = connect(app.config["DATABASE"])
+        try:
+            record = DirectoryRepository(db).by_email("staff", email)
+            if record is None:
+                raise click.ClickException("No staff record has that email. Admins are members "
+                                           "of staff: import their record first "
+                                           "(flask --app run import-directory staff FILE).")
+            try:
+                validate_password(password, email, record["full_name"])
+            except ValidationError as err:
+                raise click.ClickException(str(err)) from None
+            users = UserRepository(db)
+            with transaction(db):
+                existing = users.get_by_email(email) or users.get_by_identity(
+                    "staff", record["staff_id"])
+                if existing is not None and not existing["is_guest"]:
+                    if is_admin(existing):
+                        click.echo(f"{email} already has an account, and it has admin access.")
+                        return
+                    unlinked_staff = (existing["role"] == "staff" and existing["email"] == email
+                                      and not existing["staff_id"]
+                                      and not existing["student_number"])
+                    if not unlinked_staff:
+                        raise click.ClickException(
+                            f"{email} already has an account that can't be linked to staff "
+                            f"record {record['staff_id']} (it is linked elsewhere, or isn't a "
+                            "staff account). Use another address.")
+                    # An older staff account with this address (e.g. a former admin
+                    # account after the v9 upgrade): link it to the staff record.
+                    users.link_identity(existing["user_id"], "staff", record["staff_id"],
+                                        app.config["CLOCK"]().isoformat(timespec="seconds"))
+                    users.update_profile(existing["user_id"], record["full_name"],
+                                         record["department_id"], None)
+                    users.set_password_hash(existing["user_id"], hash_password(password))
+                    AuditRepository(db).add("admin_created", "user", existing["user_id"], None,
+                                            {"by": "command line", "linked": True,
+                                             "staff_id": record["staff_id"]})
+                    click.echo(f"The existing account for {email} is now linked to staff record "
+                               f"{record['staff_id']}, with the new password. It is an admin "
+                               "because ADMIN_EMAILS lists its email.")
+                    return
+                password_hash = hash_password(password)
+                if existing is not None:          # their guest bookings become the account's
+                    users.upgrade_guest(existing["user_id"], record["full_name"], password_hash,
+                                        record["department_id"], None)
+                    user_id = existing["user_id"]
+                else:
+                    user_id = users.create(
+                        record["staff_id"], record["full_name"], email, password_hash,
+                        role="staff", department_id=record["department_id"],
+                        staff_id=record["staff_id"],
+                        verified_at=app.config["CLOCK"]().isoformat(timespec="seconds"))
+                AuditRepository(db).add("admin_created", "user", user_id, None,
+                                        {"by": "command line", "staff_id": record["staff_id"]})
+        except sqlite3.IntegrityError:
+            raise click.ClickException("That email or staff ID already has an account.") from None
+        finally:
+            db.close()
+        click.echo(f"Account created for {record['full_name']} (staff {record['staff_id']}). "
+                   "They are an admin because ADMIN_EMAILS lists their email.")
+
+    @app.cli.command("admins")
+    def list_admins():
+        """Who ADMIN_EMAILS makes an admin, and whether each one can sign in yet."""
+        if not app.config["ADMIN_EMAILS"]:
+            click.echo("ADMIN_EMAILS is empty: nobody can open the admin pages.")
+            return
+        db = connect(app.config["DATABASE"])
+        try:
+            users, directory = UserRepository(db), DirectoryRepository(db)
+            for email in sorted(app.config["ADMIN_EMAILS"]):
+                user = users.get_by_email(email)
+                if user is not None and is_admin(user):
+                    status = f"admin (staff {user['staff_id']}, {user['full_name']})"
+                elif user is not None and not user["is_guest"] and user["role"] == "student":
+                    status = "a student account: admin access is for staff only"
+                elif user is not None and not user["is_guest"]:
+                    status = ("an account not linked to a staff record, so not an admin: "
+                              "import their staff record, then run create-admin to link it")
+                elif directory.by_email("staff", email) is not None:
+                    status = ("no account yet: register as staff on the website, or run "
+                              "create-admin")
+                else:
+                    status = "no staff record has this email: admins must be staff"
+                click.echo(f"{email}: {status}")
+        finally:
+            db.close()

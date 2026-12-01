@@ -121,8 +121,10 @@ def test_filters(conn, dataset):
     assert only_rooms["summary"]["total"] == 4
 
 
-def test_insights_point_out_the_least_used_resource(report):
-    text = " ".join(report["insights"])
+def test_insights_point_out_the_least_used_resource(conn, dataset):
+    # the spare study room in the shared fixtures is closed here, so GPU 1 is least used
+    conn.execute("UPDATE resources SET active = 0 WHERE name = 'Study Room 2'")
+    text = " ".join(AnalyticsService(conn).report(FROM, TO)["insights"])
     assert "GPU 1" in text and "Monday" in text
 
 

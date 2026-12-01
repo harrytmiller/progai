@@ -1,0 +1,93 @@
+{% extends "admin/base_admin.html" %}
+{% block admin %}
+<h1>Computer requests and loans</h1>
+
+<section aria-labelledby="pending-h">
+  <h2 id="pending-h">Computer requests waiting for approval</h2>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>When</th><th>Device</th><th>Requested by</th><th>Waiting since</th><th><span class="sr">Decide</span></th></tr></thead>
+    <tbody>
+    {% for b in pending %}
+    <tr><td>#{{ b.booking_id }}</td><td>{{ b.booking_date|nice_date }}<br>{{ b.start_time }}–{{ b.end_time }}</td>
+      <td>{{ b.resource_name }}</td><td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+      <td>{{ b.created_at|local_time }}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="small" type="submit">Approve</button></form>
+        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input name="reason" maxlength="200" required placeholder="Reason (told to the person)" aria-label="Reason for declining #{{ b.booking_id }}">
+          <button class="secondary small" type="submit">Decline</button></form>
+      </td></tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Nothing waiting.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="due-h">
+  <h2 id="due-h">Collections today</h2>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Time</th><th>Device</th><th>Borrower</th><th><span class="sr">Check out</span></th></tr></thead>
+    <tbody>
+    {% for b in due_today %}
+    <tr><td>#{{ b.booking_id }}</td><td>{{ b.start_time }}–{{ b.end_time }}</td><td>{{ b.resource_name }}</td>
+      <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+      <td><form method="post" action="{{ url_for('admin.checkout', booking_id=b.booking_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="small" type="submit">Check out</button></form></td></tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No device collections today.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="unc-h">
+  <h2 id="unc-h">Not collected yet</h2>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Booked for</th><th>Device</th><th>Borrower</th><th>Kept until</th><th><span class="sr">Hold or release</span></th></tr></thead>
+    <tbody>
+    {% for b in uncollected %}
+    <tr><td>#{{ b.booking_id }}</td><td>{{ b.booking_date|nice_date }} {{ b.start_time }}–{{ b.end_time }}</td><td>{{ b.resource_name }}</td>
+      <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+      <td>{% if b.hold_until %}held until {{ b.hold_until|replace('T', ' ') }}{% else %}<span class="muted">released 48 h after the start</span>{% endif %}</td>
+      <td><a class="button secondary small" href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">Hold or release</a></td></tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Every started device booking has been collected.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section aria-labelledby="out-h">
+  <h2 id="out-h">Out on loan</h2>
+  <table class="data">
+    <thead><tr><th>Ref</th><th>Device</th><th>Borrower</th><th>Due back</th><th>Next booking</th><th><span class="sr">Return</span></th></tr></thead>
+    <tbody>
+    {% for row in out %}{% set b = row.loan %}
+    <tr><td>#{{ b.booking_id }}</td><td>{{ b.resource_name }}</td><td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
+      {% set overdue = b.expected_return_at and b.expected_return_at < now_text %}
+      <td>{% if b.open_ended %}Open-ended{% else %}{{ b.expected_return_at|replace('T', ' ') }}{% endif %}{% if overdue %} <span class="badge status-no-show">Overdue</span>{% endif %}</td>
+      <td>{% if row.next %}<a href="{{ url_for('admin.edit_booking', booking_id=row.next.booking_id) }}">#{{ row.next.booking_id }}</a> {{ row.next.booking_date|nice_date }} {{ row.next.start_time }}{% if overdue %}<br><span class="badge status-no-show">At risk</span>
+        {% if row.units %}
+        <form method="post" action="{{ url_for('admin.move_unit', booking_id=row.next.booking_id) }}" class="inline-form" data-confirm="Move booking #{{ row.next.booking_id }} to the unit you chose? The person is told.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="sr" for="unit-{{ row.next.booking_id }}">Free unit for #{{ row.next.booking_id }}</label>
+          <select id="unit-{{ row.next.booking_id }}" name="resource_id">{% for u in row.units %}<option value="{{ u.resource_id }}">{{ u.name }} (#{{ u.device_number }})</option>{% endfor %}</select>
+          <button class="secondary small" type="submit">Move to this unit</button></form>
+        {% else %}<br><span class="muted small-text">No other unit of this type is free then.</span>{% endif %}
+        {% endif %}{% else %}<span class="muted">None</span>{% endif %}</td>
+      <td><form method="post" action="{{ url_for('admin.return_loan', booking_id=b.booking_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="small" type="submit">Mark returned</button></form></td></tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">No devices are out.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="hint">An overdue device can't be booked by anyone else until it is marked returned, and admins are emailed once when it holds up the next booking (nothing is cancelled automatically). Days late = whole 24-hour periods after it was due.</p>
+</section>
+{% endblock %}

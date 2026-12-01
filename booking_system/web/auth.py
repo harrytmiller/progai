@@ -4,34 +4,43 @@
 import logging
 import secrets
 
-from flask import (Blueprint, flash, g, redirect, render_template, request, session,
-                   url_for)
-from werkzeug.security import check_password_hash, generate_password_hash
+from flask import (
+    Blueprint,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
-from ..repositories import DepartmentRepository, SettingsRepository, UserRepository
+from ..passwords import dummy_hash, hash_password, verify_password
+from ..permissions import is_admin
+from ..repositories import SettingsRepository, UserRepository
 from ..security import verify_totp
-from ..validation import (ValidationError, parse_id_in, validate_email, validate_name,
-                          validate_password, validate_university_id)
-from . import account_service, now, start_user_session
+from ..validation import (
+    ValidationError,
+    parse_role,
+    validate_email,
+    validate_institutional_id,
+    validate_password,
+)
+from . import account_service, now, safe_redirect_target, start_user_session
 
 bp = Blueprint("auth", __name__)
 log = logging.getLogger("booking.auth")
 
 GENERIC_FAILURE = "Email or password is incorrect."
-# Checked against when the email is unknown, so every failed login takes about
-# the same time (otherwise response time would reveal who has an account).
-DUMMY_HASH = generate_password_hash("not-a-real-password-for-timing-only")
 
 
 def _safe_next(target):
     """Only allow redirects to paths on this site (prevents open redirects)."""
-    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
-        return target
-    return None
+    return safe_redirect_target(target)
 
 
 def _after_login(user):
-    default = (url_for("admin.bookings") if user["role"] == "admin"
+    default = (url_for("admin.bookings") if is_admin(user)
                else url_for("staff.index") if user["role"] == "staff" else url_for("public.book"))
     return redirect(_safe_next(request.args.get("next")) or default)
 
@@ -58,14 +67,18 @@ def login():
         user = UserRepository(g.db).get_by_email(email)
         usable = (user is not None and not user["is_guest"] and not user["anonymised_at"]
                   and user["password_hash"])
-        password_ok = check_password_hash(user["password_hash"] if usable else DUMMY_HASH,
-                                          password)
+        # An unknown email is checked against a dummy hash, so every failed login
+        # takes about the same time (response time can't reveal who has an account).
+        password_ok, needs_rehash = verify_password(
+            user["password_hash"] if usable else dummy_hash(), password)
         # Same message for unknown email and wrong password, so the form
         # cannot be used to discover who has an account.
         if not (usable and password_ok):
             log.warning("Failed login for %s from %s", email, request.remote_addr)
             flash(GENERIC_FAILURE, "error")
             return render_template("login.html", email=email), 401
+        if needs_rehash:     # an older hash: upgrade it to Argon2id now we know the password
+            UserRepository(g.db).rehash_password(user["user_id"], hash_password(password))
         if user["mfa_enabled"]:
             # Not a successful login yet: the attempt stays counted as a failure
             # until the two-step code is right, so the code step is rate-limited too.
@@ -105,6 +118,50 @@ def login_mfa():
     return render_template("login_mfa.html")
 
 
+@bp.route("/login/forgot", methods=["GET", "POST"])
+def forgot_password():
+    """Ask for a code to reset a forgotten password (the same answer whether or
+    not the address has an account)."""
+    if request.method == "POST":
+        try:
+            email = validate_email(request.form.get("email"))
+        except ValidationError as err:
+            flash(str(err), "error")
+            return render_template("forgot_password.html"), 400
+        nonce = secrets.token_urlsafe(16)          # ties the emailed code to this browser
+        session["pending_reset"] = {"email": email, "nonce": nonce}
+        account_service().start_password_reset(email, nonce, request.remote_addr or "")
+        return redirect(url_for("auth.reset_password"))
+    return render_template("forgot_password.html")
+
+
+@bp.route("/login/reset", methods=["GET", "POST"])
+def reset_password():
+    pending = session.get("pending_reset")
+    if not pending:
+        return redirect(url_for("auth.forgot_password"))
+    if request.method == "POST":
+        if request.form.get("resend"):
+            account_service().start_password_reset(pending["email"], pending["nonce"],
+                                                   request.remote_addr or "")
+            flash("If a new code can be sent, it's on its way (at most 3 every 15 minutes).",
+                  "success")
+            return redirect(url_for("auth.reset_password"))
+        try:
+            if request.form.get("password") != request.form.get("confirm_password"):
+                raise ValidationError("Passwords do not match.")
+            account_service().complete_password_reset(
+                pending["email"], request.form.get("code"), pending["nonce"],
+                request.form.get("password"))
+        except ValidationError as err:
+            flash(str(err), "error")
+            return render_template("reset_password.html", email=pending["email"]), 400
+        session.pop("pending_reset", None)
+        flash("Your password was changed. Log in with the new one.", "success")
+        return redirect(url_for("auth.login"))
+    return render_template("reset_password.html", email=pending["email"])
+
+
 @bp.route("/logout", methods=["POST"])
 def logout():
     # Session cookies live in the browser, so a copied cookie would keep working
@@ -117,37 +174,36 @@ def logout():
 
 @bp.route("/register", methods=["GET", "POST"])
 def register():
+    """Register with a university identity: role + student number / staff ID +
+    university email, which must be one directory record. The name, course and
+    department come from that record; the role is decided here, never sent by
+    the browser as anything but 'student' or 'staff'."""
     if not SettingsRepository(g.db).get_bool("registration_enabled"):
         return render_template("register_closed.html"), 403
-
-    departments = DepartmentRepository(g.db).list()
-    form = request.form if request.method == "POST" else {}
+    form = request.form if request.method == "POST" else \
+        ({"role": request.args["as"]} if request.args.get("as") in ("student", "staff") else {})
     if request.method == "POST":
         try:
-            full_name = validate_name(form.get("full_name"))
-            university_id = validate_university_id(form.get("university_id"))
+            role = parse_role(form.get("role"))
+            institutional_id = validate_institutional_id(form.get("institutional_id"))
             email = validate_email(form.get("email"))
-            password = validate_password(form.get("password"), email, full_name)
+            password = validate_password(form.get("password"), email)
             if password != form.get("confirm_password"):
                 raise ValidationError("Passwords do not match.")
-            department_id = parse_id_in(form.get("department_id"),
-                                        {d["department_id"] for d in departments}, "Department")
-            course = validate_name(form.get("course"), "Course", 120)
             if not form.get("privacy"):
                 raise ValidationError("Please confirm you have read how your data is used.")
         except ValidationError as err:
             flash(str(err), "error")
-            return render_template("register.html", form=form, departments=departments), 400
+            return render_template("register.html", form=form), 400
         # The details (including the password hash) wait in the database with the
         # emailed code; the browser's cookie only holds the email address.
         nonce = secrets.token_urlsafe(16)      # ties the emailed code to this browser
         session["pending_registration"] = {"email": email, "nonce": nonce}
-        account_service().start_registration({
-            "full_name": full_name, "university_id": university_id, "email": email,
-            "department_id": department_id, "course": course,
-            "password_hash": generate_password_hash(password), "nonce": nonce})
+        account_service().start_registration(role, institutional_id, email,
+                                             hash_password(password), nonce,
+                                             request.remote_addr or "")
         return redirect(url_for("auth.register_verify"))
-    return render_template("register.html", form=form, departments=departments)
+    return render_template("register.html", form=form)
 
 
 @bp.route("/register/verify", methods=["GET", "POST"])
@@ -155,9 +211,11 @@ def register_verify():
     pending = session.get("pending_registration")
     if not pending:
         return redirect(url_for("auth.register"))
+    page = {"email": pending["email"], "action": url_for("auth.register_verify"),
+            "purpose": "finish creating your account", "identity_check": True}
     if request.method == "POST":
         if request.form.get("resend"):
-            account_service().resend_registration(pending["email"])
+            account_service().resend_registration(pending["email"], request.remote_addr or "")
             flash("If a new code can be sent, it's on its way (at most 3 every 15 minutes).",
                   "success")
             return redirect(url_for("auth.register_verify"))
@@ -166,13 +224,9 @@ def register_verify():
                 pending["email"], request.form.get("code"), pending.get("nonce"))
         except ValidationError as err:
             flash(str(err), "error")
-            return render_template("verify_code.html", email=pending["email"],
-                                   action=url_for("auth.register_verify"),
-                                   purpose="finish creating your account"), 400
+            return render_template("verify_code.html", **page), 400
         session.pop("pending_registration", None)
         start_user_session(UserRepository(g.db).get(user_id))
-        flash("Account created. You can now book a space.", "success")
+        flash("Account created. Any bookings you made as a guest are in My account.", "success")
         return redirect(url_for("public.book"))
-    return render_template("verify_code.html", email=pending["email"],
-                           action=url_for("auth.register_verify"),
-                           purpose="finish creating your account")
+    return render_template("verify_code.html", **page)
