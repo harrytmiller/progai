@@ -25,7 +25,7 @@ from .services.common import DESK_HOURS, ROOM_HOURS
 from .services.housekeeping import Housekeeping
 from .services.mail import deliver_pending
 from .services.scheduler import run_scheduled_checks
-from .timeutil import institution_tz_name, make_clock, utc_text_to_local
+from .timeutil import institution_tz_name, make_clock, utc_stamp, utc_text_to_local
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BASE_DIR / ".env"
@@ -373,9 +373,10 @@ def register_admin_commands(app):
                   help="Also correct existing records (email, name, course/department).")
     def import_directory(csv_path, role, update):
         """Load institutional records from a CSV export (columns: institutional_id,
-        email, full_name, course|department). Existing records are left alone
-        unless --update; then a changed email or name is corrected (and the
-        linked account follows), and a clash with another record is reported."""
+        email, full_name, course|department; students may also have department).
+        Existing records are left alone unless --update; then a changed email or
+        name is corrected (and the linked account follows), and a clash with
+        another record is reported."""
         db = connect(app.config["DATABASE"])
         added = existing = refused = updated = conflicts = 0
         try:
@@ -392,11 +393,13 @@ def register_admin_commands(app):
                         continue
                     extra = (row.get("course") if role == "student" else row.get("department"))
                     extra = (extra or "").strip()
-                    if directory.add(role, number, email, name, extra):
+                    # a student's department (version 12); None = column not in the file
+                    department = row.get("department") if role == "student" else None
+                    if directory.add(role, number, email, name, extra, department or ""):
                         added += 1
                         continue
-                    outcome = directory.update(role, number, email, name, extra) if update \
-                        else "same"
+                    outcome = directory.update(role, number, email, name, extra,
+                                               department) if update else "same"
                     if outcome == "conflict" or (outcome == "changed" and not UserRepository(
                             db).follow_directory(role, number, email, name)):
                         click.echo(f"line {line}: {email} is already used by another record "
@@ -473,7 +476,7 @@ def register_admin_commands(app):
                     # An older staff account with this address (e.g. a former admin
                     # account after the v9 upgrade): link it to the staff record.
                     users.link_identity(existing["user_id"], "staff", record["staff_id"],
-                                        app.config["CLOCK"]().isoformat(timespec="seconds"))
+                                        utc_stamp(app.config["CLOCK"]()))
                     users.update_profile(existing["user_id"], record["full_name"],
                                          record["department_id"], None)
                     users.set_password_hash(existing["user_id"], hash_password(password))
@@ -494,7 +497,7 @@ def register_admin_commands(app):
                         record["staff_id"], record["full_name"], email, password_hash,
                         role="staff", department_id=record["department_id"],
                         staff_id=record["staff_id"],
-                        verified_at=app.config["CLOCK"]().isoformat(timespec="seconds"))
+                        verified_at=utc_stamp(app.config["CLOCK"]()))
                 AuditRepository(db).add("admin_created", "user", user_id, None,
                                         {"by": "command line", "staff_id": record["staff_id"]})
         except sqlite3.IntegrityError:

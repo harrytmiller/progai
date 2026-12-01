@@ -106,11 +106,13 @@ def test_rejected_requests_free_the_computer(conn, data):
 
 
 def test_a_no_show_is_counted_once_per_source(conn, data):
-    conn.execute("INSERT INTO no_show_events (user_id, source_type, source_id)"
-                 " VALUES (?, 'booking', 1)", (data["alice"],))
+    missed = BookingRepository(conn).create(data["alice"], data["room"], "2026-11-10", "10:00",
+                                            "11:00", "Other", status_id=Status.NO_SHOW)
+    conn.execute("INSERT INTO no_show_events (user_id, booking_id) VALUES (?, ?)",
+                 (data["alice"], missed))
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO no_show_events (user_id, source_type, source_id)"
-                     " VALUES (?, 'booking', 1)", (data["alice"],))
+        conn.execute("INSERT INTO no_show_events (user_id, booking_id) VALUES (?, ?)",
+                     (data["alice"], missed))
 
 
 def test_upgrade_counts_only_recent_no_shows_for_accounts_without_a_record(tmp_path):

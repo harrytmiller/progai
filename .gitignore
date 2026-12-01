@@ -1,10 +1,15 @@
 __pycache__/
 .pytest_cache/
+.ruff_cache/
 .coverage
+.venv/
+venv/
 *.db
 *.db-wal
 *.db-shm
 *.db.bak-*
+# the test fixtures are databases the upgrade tests need
+!tests/fixtures/*.db
 instance/
 logs/
 .env

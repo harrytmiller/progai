@@ -19,6 +19,7 @@ from booking_system.services import BookingError
 from booking_system.services.accounts import AccountService
 from booking_system.services.analytics import AnalyticsService
 from booking_system.services.housekeeping import Housekeeping
+from booking_system.timeutil import utc_stamp
 from booking_system.validation import ValidationError
 
 from .conftest import (
@@ -169,7 +170,7 @@ def test_every_guess_counts_including_the_right_one(conn, data, clock):
 def test_attempt_reservation_is_atomic(conn, data, clock):
     AccountService(conn, clock).send_code("x@uni.ac.uk", "guest", "hi")
     codes = VerificationCodeRepository(conn)
-    row = codes.active("x@uni.ac.uk", "guest", NOW.isoformat())
+    row = codes.active("x@uni.ac.uk", "guest", utc_stamp(NOW))     # stored in UTC (v12)
     assert all(codes.reserve_attempt(row["code_id"]) for _ in range(5))
     assert codes.reserve_attempt(row["code_id"]) is False
 

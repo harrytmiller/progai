@@ -101,7 +101,7 @@
     <tbody>
     {% for a in appeals %}
     <tr><td>{{ a.appeal_id }}</td><td>{{ a.created_at|local_time }}</td><td>{{ a.reason }}</td>
-      <td>{{ a.status }}{% if a.reviewed_at %} · {{ a.reviewer_name or 'an admin' }}, {{ a.reviewed_at[:10] }}{% endif %}{% if a.admin_notes %}<br><span class="muted">{{ a.admin_notes }}</span>{% endif %}</td></tr>
+      <td>{{ a.status }}{% if a.reviewed_at %} · {{ a.reviewer_name or 'an admin' }}, {{ (a.reviewed_at|local_time)[:10] }}{% endif %}{% if a.admin_notes %}<br><span class="muted">{{ a.admin_notes }}</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

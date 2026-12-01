@@ -4,6 +4,7 @@ suspensions and restrictions."""
 from datetime import date, timedelta
 
 from .. import codes
+from ..timeutil import utc_text_to_local
 from ..validation import iso
 from .common import (
     DEVICE_TYPES,
@@ -98,7 +99,9 @@ class NoShowRulesMixin:
             status["count"] = self.no_shows.active_for_user(user_id)
             latest = self.no_shows.latest_active_at(user_id)
             if ban_days and status["days"] >= 2 and latest and not status["exempt"]:
-                until = date.fromisoformat(latest[:10]) + timedelta(days=ban_days)
+                # (recorded in UTC: the ban counts from the local day it was recorded)
+                until = date.fromisoformat(utc_text_to_local(latest)[:10]) + \
+                    timedelta(days=ban_days)
                 if until >= self.clock().date():
                     status.update(restricted=True, restricted_by="no_show_rule",
                                   until=iso(until))

@@ -428,3 +428,20 @@ def test_the_scheduled_checks_run_cleanly_on_the_demo_data(demo):
     summary = run_scheduled_checks(demo["conn"], lambda: later, trigger="test")
     assert summary["status"] == "ok" and not summary["errors"], summary
     assert demo["conn"].execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_the_demo_data_stores_every_record_keeping_time_in_utc(demo):
+    """Version 12: one timestamp format, UTC 'YYYY-MM-DDTHH:MM:SSZ', in the demo data
+    too (seed.py backdates when each booking was made)."""
+    from booking_system.db import RECORD_TIMESTAMPS
+    conn = demo["conn"]
+    for table, columns in RECORD_TIMESTAMPS.items():
+        for column in columns:
+            odd = conn.execute(
+                f"SELECT COUNT(*), MIN({column}) FROM {table} WHERE {column} IS NOT NULL"
+                f" AND {column} != 'superseded' AND {column} NOT GLOB"
+                " '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'"
+            ).fetchone()
+            assert odd[0] == 0, (table, column, odd[1])
+    made = conn.execute("SELECT MIN(created_at) FROM bookings").fetchone()[0]
+    assert made.endswith("Z") and made < "2026-11-18"

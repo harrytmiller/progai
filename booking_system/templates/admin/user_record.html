@@ -4,7 +4,7 @@
 <h1>{{ user.full_name }}
   {% if user.is_guest %}<span class="badge status-cancelled">Guest</span>{% endif %}
   {% if user.anonymised_at %}<span class="badge status-cancelled">Anonymised</span>{% endif %}</h1>
-<p class="muted">{{ user.role|capitalize }}{% if is_admin(user) %} · admin (listed in ADMIN_EMAILS){% endif %} · {{ user.university_id }} · {{ user.email }} · joined {{ user.created_at[:10] }}{% if user.last_login_at %} · last login {{ user.last_login_at[:16]|replace('T', ' ') }}{% endif %}{% if user.mfa_enabled %} · two-step sign-in on{% endif %}</p>
+<p class="muted">{{ user.role|capitalize }}{% if is_admin(user) %} · admin (listed in ADMIN_EMAILS){% endif %} · {{ user.university_id }} · {{ user.email }} · joined {{ (user.created_at|local_time)[:10] }}{% if user.last_login_at %} · last login {{ user.last_login_at|local_time }}{% endif %}{% if user.mfa_enabled %} · two-step sign-in on{% endif %}</p>
 
 <p class="sr">{{ counts.get('Confirmed', 0) }} confirmed, {{ counts.get('Completed', 0) }} completed, {{ counts.get('No-show', 0) }} no-show{{ 's' if counts.get('No-show', 0) != 1 }}, {{ counts.get('Cancelled', 0) }} cancelled.</p>
 <div class="stats" aria-hidden="true">
@@ -59,7 +59,7 @@
     {% if user.course %}<div><dt>Course</dt><dd>{{ user.course }}</dd></div>{% endif %}
     {% if user.department %}<div><dt>Department</dt><dd>{{ user.department }}</dd></div>{% endif %}
   </dl>
-  <p class="hint">Verified against the university record on {{ user.identity_verified_at[:10] }}; corrections are made in the record, not here.</p>
+  <p class="hint">Verified against the university record on {{ (user.identity_verified_at|local_time)[:10] }}; corrections are made in the record, not here.</p>
   {% if record %}
   <h3>University record</h3>
   <p><strong>{{ record.no_show_count }}</strong> no-show{{ 's' if record.no_show_count != 1 }} on record{% if record.is_restricted %} · <strong>booking restricted</strong>{% endif %}.</p>
@@ -80,7 +80,7 @@
     <label>University ID<input name="university_id" value="{{ user.university_id }}" required maxlength="20"></label>
     <label>Department<select name="department_id"><option value="">Not stated</option>
       {% for d in departments %}<option value="{{ d.department_id }}" {% if user.department_id == d.department_id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
-    <label>Course<input name="course" value="{{ user.course or '' }}" maxlength="120"></label>
+    {% if user.role == 'student' %}<label>Course<input name="course" value="{{ user.course or '' }}" maxlength="120"></label>{% endif %}
     <button type="submit" class="small">Save details</button>
   </form>
   {% endif %}

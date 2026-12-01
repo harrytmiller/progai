@@ -4,8 +4,14 @@ Bookings are local events ("Room 2, Thursday 10:00"), so they are stored as a
 local date plus local HH:MM times in the institution's time zone
 (``INSTITUTION_TZ``, default Europe/London). That is the right model for
 future local events: storing them in UTC would move every booking an hour if
-the clock-change rules ever changed. Timestamps of things that already
-happened (audit log, emails, created_at) are stored in UTC.
+the clock-change rules ever changed. Times on a booking's own timeline (check-in,
+collection, return, an admin hold, a loan extension's times) are local too, as
+they are compared with the booking's times.
+
+Every other timestamp - when the system recorded or did something (created_at,
+updated_at, reviews, sign-ins, codes, emails, the audit log) - is stored in UTC
+in ONE format, 'YYYY-MM-DDTHH:MM:SSZ' (version 12; see ``utc_stamp``). In SQL
+that is strftime('%Y-%m-%dT%H:%M:%SZ', 'now'); the format sorts in time order.
 
 The one thing that must never happen is reading the *server's* local clock:
 on a server set to UTC, every check-in window and no-show would be an hour out
@@ -64,6 +70,30 @@ def local_time_problem(day, hhmm, tz_name=None):
     if first.utcoffset() != second.utcoffset():
         return f"{hhmm} happens twice on {day:%d %b %Y} (the clocks go back)."
     return None
+
+
+UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"                # in SQL: strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+
+
+def local_to_utc(local, tz_name=None):
+    """A naive institution-local datetime (what the app clock returns) as an
+    aware UTC datetime."""
+    return local.replace(tzinfo=ZoneInfo(tz_name or institution_tz_name())).astimezone(UTC)
+
+
+def utc_stamp(local=None, tz_name=None):
+    """A record-keeping timestamp as stored: UTC 'YYYY-MM-DDTHH:MM:SSZ'.
+    ``local`` is a naive institution-local datetime from the app clock (so tests
+    with a fixed clock stay exact); None means now."""
+    moment = datetime.now(UTC) if local is None else local_to_utc(local, tz_name)
+    return moment.strftime(UTC_FORMAT)
+
+
+def parse_utc(value):
+    """A stored UTC timestamp ('...Z', or the older '... HH:MM:SS') as an aware
+    datetime."""
+    return datetime.fromisoformat(str(value).strip().replace(" ", "T").rstrip("Z")
+                                  ).replace(tzinfo=UTC)
 
 
 def utc_text_to_local(value, tz_name=None):

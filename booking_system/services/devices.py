@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from .. import codes
 from ..db import Status, transaction
 from ..repositories import ExtensionRepository
-from ..timeutil import elapsed, shift
+from ..timeutil import elapsed, shift, utc_stamp
 from ..validation import iso, parse_int
 from .common import (
     DESK_HOURS,
@@ -499,7 +499,6 @@ class DeviceService:
                                    codes.INVALID_STATUS_TRANSITION)
             booking = self.core.get_or_fail(ext["booking_id"])
             refuse_own(booking["user_id"], actor_id, "extension request")
-            now = _local_text(self.clock())
             if approve:
                 if booking["status_id"] not in (Status.CONFIRMED, Status.CHECKED_OUT):
                     raise BookingError(f"The loan is {booking['status']}, so it can't be "
@@ -530,7 +529,7 @@ class DeviceService:
                                      end_time=end_time,
                                      sequence=(booking["sequence"] or 0) + 1)
             self.extensions.decide(extension_id, "approved" if approve else "rejected",
-                                   actor_id, notes or None, now)
+                                   actor_id, notes or None, utc_stamp(self.clock()))
             self.events.add(booking["booking_id"], actor_id,
                             "extension_approved" if approve else "extension_declined",
                             notes or "", extension=extension_id)

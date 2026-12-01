@@ -15,7 +15,7 @@
 <article class="card notification{% if not n.read_at %} unread{% endif %}">
   <h2 class="h3">{% if not n.read_at %}<span class="badge status-confirmed">New</span> {% endif %}{{ n.subject }}</h2>
   <p>{{ n.body }}</p>
-  <p class="muted small-text">{{ n.created_at }}{% if n.link %} · <a href="{{ n.link }}">Open</a>{% endif %}</p>
+  <p class="muted small-text">{{ n.created_at|local_time }}{% if n.link %} · <a href="{{ n.link }}">Open</a>{% endif %}</p>
 </article>
 {% else %}
 <p class="muted">No notifications yet. Booking confirmations, reminders and changes will appear here (and by email).</p>

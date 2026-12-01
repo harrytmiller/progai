@@ -21,16 +21,21 @@ Migrations
 
 import itertools
 import logging
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
+from zoneinfo import ZoneInfo
+
+from .timeutil import UTC_FORMAT, institution_tz_name
 
 log = logging.getLogger("booking.db")
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 
 class Status:
@@ -333,15 +338,53 @@ def _local_id(old_columns):
     return "university_id"
 
 
+# v12: every booking records the role of the person it is for. An older booking
+# without one takes its account's role then (a former admin was staff), else what
+# its type implies.
+_OLD_ACCOUNT_ROLE = ("(SELECT CASE WHEN o.role = 'admin' THEN 'staff'"
+                     " WHEN o.role IN ('student', 'staff') THEN o.role END"
+                     ' FROM "_old_users" o WHERE o.user_id = "_old_bookings".user_id)')
+
+
+def _booker_role(old_columns):
+    by_type = ("CASE WHEN booking_type IN ('staff_private', 'staff_event') THEN 'staff'"
+               " ELSE 'student' END" if "booking_type" in old_columns else "'student'")
+    known = "booker_role, " if "booker_role" in old_columns else ""
+    return f"COALESCE({known}{_OLD_ACCOUNT_ROLE}, {by_type})"
+
+
+def _cancelled_at(old_columns):
+    """v12: a cancelled event place says when (the last change, if not recorded)."""
+    when = [c for c in ("cancelled_at", "updated_at", "created_at") if c in old_columns]
+    when.append("strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")
+    return f"CASE WHEN status = 'cancelled' THEN COALESCE({', '.join(when)}) END"
+
+
+def _no_show_source(kind, table, key):
+    """v12: an older no-show's source becomes a foreign key - only if that booking
+    or event place exists (one that doesn't is quarantined, never kept dangling)."""
+    def expression(old_columns):
+        if "source_type" not in old_columns:
+            return "NULL"
+        return (f"CASE WHEN source_type = '{kind}' AND EXISTS (SELECT 1 FROM {table} t"
+                f' WHERE t.{key} = "_old_no_show_events".source_id)'
+                f' THEN "_old_no_show_events".source_id END')
+    return expression
+
+
 # Values may be SQL text, or a function of the old table's columns returning it.
-COPY_EXPRESSIONS = {"bookings": {"end_date": "booking_date"},
+COPY_EXPRESSIONS = {"bookings": {"end_date": "booking_date", "booker_role": _booker_role},
+                    "event_attendees": {"cancelled_at": _cancelled_at},
                     "institutional_students": {"restricted_by": _RESTRICTED_BY_V5},
                     "institutional_staff": {"restricted_by": _RESTRICTED_BY_V5},
                     "users": {"local_id": _local_id},
                     "no_show_events": {
                         "student_number": _record_key("student", "institutional_students",
                                                       "student_number"),
-                        "staff_id": _record_key("staff", "institutional_staff", "staff_id")},
+                        "staff_id": _record_key("staff", "institutional_staff", "staff_id"),
+                        "booking_id": _no_show_source("booking", "bookings", "booking_id"),
+                        "attendee_id": _no_show_source("attendee", "event_attendees",
+                                                       "attendee_id")},
                     "no_show_appeals": {
                         "student_number": _record_key("student", "institutional_students",
                                                       "student_number"),
@@ -350,9 +393,22 @@ COPY_EXPRESSIONS = {"bookings": {"end_date": "booking_date"},
 # v9: no account is stored as an admin (admin access comes from ADMIN_EMAILS for
 # staff accounts), so a former admin account comes across as staff; _backfill_v9
 # links it to the staff record with its email, when there is one.
+# v12: a course is kept only on student accounts, emails are lower case, and a
+# suspension is a real date (its reason goes with it); a booking's role is never
+# empty; a cancelled event place has its time and an outcome only on a kept place.
+_ROLE = "CASE WHEN role = 'admin' THEN 'staff' ELSE role END"
 TRANSFORM_EXPRESSIONS = {"institutional_students": {"restricted_by": _RESTRICTED_BY},
                          "institutional_staff": {"restricted_by": _RESTRICTED_BY},
-                         "users": {"role": "CASE WHEN role = 'admin' THEN 'staff' ELSE role END"}}
+                         "users": {"role": _ROLE,
+                                   "course": f"CASE WHEN {_ROLE} = 'student' THEN course END",
+                                   "email": "lower(email)",
+                                   "suspended_until": "date(suspended_until)",
+                                   "suspension_reason": "CASE WHEN date(suspended_until)"
+                                                        " IS NOT NULL THEN suspension_reason END"},
+                         "bookings": {"booker_role": _booker_role},
+                         "event_attendees": {"cancelled_at": _cancelled_at,
+                                             "outcome": "CASE WHEN status = 'confirmed'"
+                                                        " THEN outcome END"}}
 
 
 def _pk_columns(conn, table):
@@ -430,9 +486,9 @@ def _backfill_v5(conn):
     reset = "o.no_show_reset_at" if "no_show_reset_at" in _old_columns(conn, "users") \
         else "NULL"
     conn.execute(f"""
-        INSERT OR IGNORE INTO no_show_events (user_id, student_number, staff_id, source_type,
-                                             source_id, reason, created_at, forgiven_at)
-        SELECT b.user_id, u.student_number, u.staff_id, 'booking', b.booking_id,
+        INSERT OR IGNORE INTO no_show_events (user_id, student_number, staff_id, booking_id,
+                                             reason, created_at, forgiven_at)
+        SELECT b.user_id, u.student_number, u.staff_id, b.booking_id,
                'recorded before v5', b.updated_at,
                CASE WHEN {reset} IS NOT NULL
                          AND b.booking_date || 'T' || b.start_time <= {reset}
@@ -447,8 +503,9 @@ def _backfill_v5(conn):
                        ).fetchone()
     window = int(row[0]) if row and str(row[0]).isdigit() else 30
     conn.execute("""UPDATE no_show_events SET forgiven_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                    WHERE role IS NULL AND forgiven_at IS NULL AND source_type = 'booking'
-                      AND (SELECT booking_date FROM bookings WHERE booking_id = source_id)
+                    WHERE role IS NULL AND forgiven_at IS NULL AND booking_id IS NOT NULL
+                      AND (SELECT b.booking_date FROM bookings b
+                           WHERE b.booking_id = no_show_events.booking_id)
                           < date('now', ?)""", (f"-{window} days",))
     # (the no-show count is no longer stored: it is counted from no_show_events)
 
@@ -501,7 +558,7 @@ def _backfill_v9(conn):
             continue
         conn.execute("""UPDATE users SET staff_id = ?, local_id = NULL, full_name = ?,
                             department_id = ?,
-                            identity_verified_at = strftime('%Y-%m-%dT%H:%M:%S', 'now')
+                            identity_verified_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                         WHERE user_id = ?""",
                      (record[0], record[1], record[2], user_id))
         log.info("Former admin account %s linked to staff record %s; list %s in "
@@ -519,8 +576,103 @@ def _backfill_v11(conn):
                  " WHERE r.category = 'physical_device'")
 
 
+# v12: every record-keeping timestamp (when the system recorded or did something)
+# is UTC 'YYYY-MM-DDTHH:MM:SSZ'. Times on a booking's own timeline (check-in,
+# collection, return, holds, extension times) stay local, like the booking.
+# The audit log and scheduler runs already used the UTC format.
+RECORD_TIMESTAMPS = {
+    "institutional_students": ("created_at",), "institutional_staff": ("created_at",),
+    "users": ("created_at", "identity_verified_at", "last_login_at", "anonymised_at"),
+    "recurring_series": ("created_at",),
+    "bookings": ("created_at", "updated_at", "reminder_sent_at"),
+    "event_attendees": ("created_at", "updated_at", "cancelled_at"),
+    "no_show_events": ("created_at", "voided_at", "forgiven_at"),
+    "no_show_appeals": ("created_at", "reviewed_at"),
+    "loan_extensions": ("created_at", "reviewed_at"),
+    "closures": ("created_at",), "notifications": ("created_at", "read_at"),
+    "notification_logs": ("created_at", "attempted_at", "sent_at"),
+    "waitlist": ("created_at",), "login_attempts": ("created_at",),
+    "verification_codes": ("created_at", "expires_at", "used_at"),
+    "form_tokens": ("created_at",), "migration_quarantine": ("created_at",),
+}
+_SQLITE_UTC = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?")
+_APP_LOCAL = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?")
+
+
+def _record_timestamp_to_utc(zone):
+    """How an older stored value is read: '...Z' is already UTC; SQLite's
+    datetime('now') wrote 'YYYY-MM-DD HH:MM:SS' (UTC); the application wrote its
+    local clock as 'YYYY-MM-DDTHH:MM:SS' (no Z), which is converted from the
+    institution's time zone. Anything else (e.g. 'superseded') is left alone."""
+    def convert(value):
+        text = str(value)
+        if _SQLITE_UTC.fullmatch(text):
+            moment = datetime.fromisoformat(text.replace(" ", "T")).replace(tzinfo=UTC)
+        elif _APP_LOCAL.fullmatch(text):
+            moment = datetime.fromisoformat(text).replace(tzinfo=zone).astimezone(UTC)
+        else:
+            return value
+        return moment.strftime(UTC_FORMAT)
+    return convert
+
+
+_TIDIED_V12 = {
+    "users": [("a course on a staff account (removed)",
+               "course IS NOT NULL AND role != 'student'", {"course", "role"}),
+              ("an email in capitals (stored in lower case)",
+               "email != lower(email)", {"email"}),
+              ("a suspension date that isn't a date (removed, with its reason)",
+               "suspended_until IS NOT NULL AND date(suspended_until) IS NULL",
+               {"suspended_until"}),
+              ("a suspension reason with no suspension (removed)",
+               "suspension_reason IS NOT NULL AND suspended_until IS NULL",
+               {"suspended_until", "suspension_reason"})],
+    "event_attendees": [("an attendance outcome on a cancelled place (removed)",
+                         "status = 'cancelled' AND outcome IS NOT NULL", {"status", "outcome"})],
+}
+
+
+def _log_tidied_v12(conn):
+    """Name each kind of older value the v12 checks changed on the way in."""
+    present = _existing_tables(conn)
+    for table, cases in _TIDIED_V12.items():
+        if f"_old_{table}" not in present:
+            continue
+        columns = _old_columns(conn, table)
+        for label, where, needs in cases:
+            if needs <= columns:
+                count = conn.execute(f'SELECT COUNT(*) FROM "_old_{table}" WHERE {where}'
+                                     ).fetchone()[0]
+                if count:
+                    log.warning("Upgrade to v12: %d row(s) of %s had %s", count, table, label)
+
+
+def _backfill_v12(conn):
+    """Version 12: student records have a department, like staff records (until
+    now only the account kept one, so each linked student record takes its
+    account's department); every record-keeping timestamp is stored in one
+    format, UTC 'YYYY-MM-DDTHH:MM:SSZ'. Values the new checks don't allow were
+    tidied as rows were copied (see TRANSFORM_EXPRESSIONS): the log says how many."""
+    _log_tidied_v12(conn)
+    conn.execute("""UPDATE institutional_students SET department_id = (
+                        SELECT u.department_id FROM users u
+                        WHERE u.student_number = institutional_students.student_number
+                          AND u.department_id IN (SELECT department_id FROM departments))
+                    WHERE department_id IS NULL""")
+    conn.create_function("v12_utc", 1,
+                         _record_timestamp_to_utc(ZoneInfo(institution_tz_name())),
+                         deterministic=True)
+    present = _existing_tables(conn)
+    for table, columns in RECORD_TIMESTAMPS.items():
+        if table not in present:
+            continue
+        for column in columns:
+            conn.execute(f'UPDATE "{table}" SET "{column}" = v12_utc("{column}")'
+                         f" WHERE \"{column}\" IS NOT NULL AND \"{column}\" NOT GLOB '*Z'")
+
+
 BACKFILLS = {4: _backfill_v4, 5: _backfill_v5, 7: _backfill_v7, 9: _backfill_v9,
-             11: _backfill_v11}
+             11: _backfill_v11, 12: _backfill_v12}
 
 # Checks run before an upgrade commits: each must count 0 rows.
 POST_MIGRATION_CHECKS = {
@@ -605,7 +757,8 @@ def _rebuild(conn):
                          for c, e in COPY_EXPRESSIONS.get(name, {}).items()
                          if c in new_cols and c not in old_cols}
                 cols = ", ".join(f'"{c}"' for c in [*shared, *extra])
-                transform = TRANSFORM_EXPRESSIONS.get(name, {})
+                transform = {c: (e(old_cols) if callable(e) else e)
+                             for c, e in TRANSFORM_EXPRESSIONS.get(name, {}).items()}
                 values = ", ".join([transform.get(c, f'"{c}"') for c in shared]
                                    + list(extra.values()))
                 conn.execute(f'INSERT OR IGNORE INTO "{name}" ({cols}) '

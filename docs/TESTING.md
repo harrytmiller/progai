@@ -90,6 +90,22 @@ fixed. That is the TDD loop applied to review findings, and good material for th
 - Restarted the server: the admin session survived (persistent secret key).
 - Code linted with `ruff check --select E,F,W,B` (no findings).
 
+## Round 6 (29 Nov 2026): database review, schema v12
+
+`python -m pytest` runs **904 tests** in 36 files. New file (and
+`test_the_demo_data_stores_every_record_keeping_time_in_utc` in `test_demo_database.py`):
+
+| File | What it proves |
+|---|---|
+| `test_v12_schema.py` (22) | each v12 rule holds at the database itself: guests always linked to a record (older unlinked guests and accounts still work and still link), a booking's role is never empty and is its account's, guest bookings only by guests, a course only on students, lower-case emails, real suspension dates, cancelled event places with a time and no outcome, no-shows as foreign keys on the account's own record; the code paths that broke rules (erasure, an admin's role change, moving to another record) now keep them; student records have departments (registration, moving records, CSV import); record-keeping timestamps are UTC `...Z` in any time zone (the sign-in lockout checked in Asia/Dubai); a v11 database upgrades with every row kept or quarantined, never lost |
+
+Existing tests changed only where they built data the new rules refuse (a raw insert
+without a role, a guest without a record, no-shows for bookings that didn't exist,
+timestamps written in the old formats); what each test checks is unchanged. The suite
+was also run with `APP_TIMEZONE=Asia/Dubai`, so a UTC/local mix-up can't hide behind
+London's zero offset in winter: the only failures there are the five tests written for
+London's clock changes, as before this round.
+
 ## Rounds 4 and 5 (28-29 Nov 2026)
 
 `python -m pytest` runs **881 tests** in 35 files (94% line coverage). New files:

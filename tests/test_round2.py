@@ -693,12 +693,14 @@ def test_v8_derives_every_role_and_id_pair(conn):
 
 
 def test_a_no_show_can_only_point_at_a_real_record(conn, data):
+    missed = BookingRepository(conn).create(data["alice"], data["room"], "2026-11-10", "10:00",
+                                            "11:00", "Other", status_id=Status.NO_SHOW)
     with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-        conn.execute("INSERT INTO no_show_events (user_id, student_number, source_type,"
-                     " source_id) VALUES (?, '0999999', 'booking', 1)", (data["alice"],))
+        conn.execute("INSERT INTO no_show_events (student_number, booking_id)"
+                     " VALUES ('0999999', ?)", (missed,))
     with pytest.raises(sqlite3.IntegrityError):              # never both kinds of record
-        conn.execute("INSERT INTO no_show_events (student_number, staff_id, source_type,"
-                     " source_id) VALUES ('1111111', 'S1', 'booking', 2)")
+        conn.execute("INSERT INTO no_show_events (student_number, staff_id, booking_id)"
+                     " VALUES ('1111111', 'S1', ?)", (missed,))
 
 
 def test_v7_upgrade_keeps_every_row_and_every_identity(tmp_path):

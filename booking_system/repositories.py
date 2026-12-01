@@ -98,7 +98,8 @@ class UserRepository:
             " department_id, course, is_guest, student_number, staff_id, identity_verified_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (None if linked else university_id, full_name, email, password_hash, role,
-             department_id, course, int(is_guest), student_number, staff_id,
+             department_id, course if role == "student" else None, int(is_guest),
+             student_number, staff_id,
              verified_at if linked else None),
         ).lastrowid
 
@@ -152,7 +153,7 @@ class UserRepository:
         """Turn a guest record into a full account, keeping its bookings."""
         self.conn.execute(
             "UPDATE users SET full_name = ?, password_hash = ?, department_id = ?,"
-            " course = ?, is_guest = 0 WHERE user_id = ?",
+            " course = CASE WHEN role = 'student' THEN ? END, is_guest = 0 WHERE user_id = ?",
             (full_name, password_hash, department_id, course, user_id))
 
     def search(self, text="", role=None, limit=200, admin_emails=()):
@@ -174,8 +175,10 @@ class UserRepository:
         return self.conn.execute(sql, params).fetchall()
 
     def update_profile(self, user_id, full_name, department_id, course):
+        # a course is kept for students only (the database refuses it on staff)
         self.conn.execute(
-            "UPDATE users SET full_name = ?, department_id = ?, course = ? WHERE user_id = ?",
+            "UPDATE users SET full_name = ?, department_id = ?,"
+            " course = CASE WHEN role = 'student' THEN ? END WHERE user_id = ?",
             (full_name, department_id, course, user_id))
 
     def update_identity(self, user_id, full_name, email, university_id, department_id, course):
@@ -183,7 +186,8 @@ class UserRepository:
         its email and its own ID."""
         self.conn.execute(
             "UPDATE users SET full_name = ?, email = ?, local_id = ?, department_id = ?,"
-            " course = ? WHERE user_id = ? AND student_number IS NULL AND staff_id IS NULL",
+            " course = CASE WHEN role = 'student' THEN ? END"
+            " WHERE user_id = ? AND student_number IS NULL AND staff_id IS NULL",
             (full_name, email, university_id, department_id, course, user_id))
 
     def set_password_hash(self, user_id, password_hash):
@@ -196,8 +200,10 @@ class UserRepository:
                           " WHERE user_id = ?", (user_id,))
 
     def set_role(self, user_id, role):
-        self.conn.execute("UPDATE users SET role = ?, session_version = session_version + 1"
-                          " WHERE user_id = ?", (role, user_id))
+        """A course belongs to students: it goes when the account becomes staff."""
+        self.conn.execute("UPDATE users SET role = ?, session_version = session_version + 1,"
+                          " course = CASE WHEN ? = 'student' THEN course END"
+                          " WHERE user_id = ?", (role, role, user_id))
 
     def set_mfa(self, user_id, secret, enabled):
         self.conn.execute("UPDATE users SET mfa_secret = ?, mfa_enabled = ?,"
@@ -391,7 +397,8 @@ class BookingRepository:
                booker_role=None, idempotency_key=None, guest=False, event_capacity=None,
                hold_until=None, end_date=None, event_title=None, event_description=None,
                request_note=None):
-        """`guest`: made by a verified guest (not logged in)."""
+        """`guest`: made by a verified guest (not logged in). `booker_role` defaults
+        to the account's role (the database checks they agree)."""
         return self.conn.execute(
             "INSERT INTO bookings (user_id, resource_id, booking_date, start_time,"
             " end_time, reason, attendees, status_id, manage_token, series_id, created_by,"
@@ -400,10 +407,11 @@ class BookingRepository:
             " request_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, (SELECT CASE"
             " WHEN category != 'physical_device' THEN 'standard' WHEN sub_type = 'Computer'"
             " THEN 'computer_request' ELSE 'device_loan' END FROM resources"
-            " WHERE resource_id = ?)), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " WHERE resource_id = ?)), COALESCE(?, (SELECT role FROM users WHERE user_id = ?)),"
+            " ?, ?, ?, ?, ?, ?, ?, ?)",
             (user_id, resource_id, booking_date, start_time, end_time, reason,
              attendees, status_id, secrets.token_urlsafe(16), series_id, created_by,
-             checked_in_at, booking_type, resource_id, booker_role, idempotency_key,
+             checked_in_at, booking_type, resource_id, booker_role, user_id, idempotency_key,
              int(bool(guest)), event_capacity, hold_until, end_date or booking_date,
              event_title, event_description, request_note),
         ).lastrowid
@@ -491,7 +499,7 @@ class BookingRepository:
             return
         assignments = ", ".join(f"{name} = ?" for name in fields)  # names are whitelisted
         self.conn.execute(
-            f"UPDATE bookings SET {assignments}, updated_at = datetime('now')"
+            f"UPDATE bookings SET {assignments}, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
             " WHERE booking_id = ?",
             (*fields.values(), booking_id),
         )
@@ -1020,7 +1028,7 @@ class NotificationRepository:
             (user_id,)).fetchone()[0]
 
     def mark_all_read(self, user_id):
-        self.conn.execute("UPDATE notifications SET read_at = datetime('now')"
+        self.conn.execute("UPDATE notifications SET read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
                           " WHERE user_id = ? AND read_at IS NULL", (user_id,))
 
     def delete_read_before(self, cutoff):
@@ -1065,7 +1073,7 @@ class EmailRepository:
             "SELECT *, log_id AS email_id, recipient_email AS to_address,"
             " (julianday('now') - julianday(created_at)) * 24 AS age_hours"
             " FROM notification_logs WHERE (status = 'pending' OR (status = 'retry_pending'"
-            " AND (attempted_at IS NULL OR attempted_at <= datetime('now',"
+            " AND (attempted_at IS NULL OR attempted_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now',"
             " '-' || (attempts * attempts * 5) || ' minutes'))))"
             " AND attempts < ? ORDER BY log_id LIMIT ?", (max_attempts, limit)).fetchall()
 
@@ -1074,7 +1082,8 @@ class EmailRepository:
         row = self.conn.execute(
             "SELECT SUM(status IN ('pending', 'processing', 'retry_pending')),"
             " SUM(status = 'retry_pending'),"
-            " SUM(status = 'failed' AND created_at >= datetime('now', '-1 day')),"
+            " SUM(status = 'failed'"
+            " AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')),"
             " MAX(CASE WHEN status IN ('pending', 'processing', 'retry_pending')"
             "     THEN (julianday('now') - julianday(created_at)) * 1440 END)"
             " FROM notification_logs").fetchone()
@@ -1095,23 +1104,26 @@ class EmailRepository:
         attempts (older ones would be stale)."""
         return self.conn.execute(
             "UPDATE notification_logs SET status = 'retry_pending', attempts = 0"
-            " WHERE status = 'failed' AND created_at >= datetime('now', ?)",
+            " WHERE status = 'failed' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
             (f"-{int(hours)} hours",)).rowcount
 
     def claim(self, log_id):
         """Take a queued row for sending. Only one worker can (conditional UPDATE)."""
         return self.conn.execute(
-            "UPDATE notification_logs SET status = 'processing', attempted_at = datetime('now')"
+            "UPDATE notification_logs SET status = 'processing',"
+            " attempted_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
             " WHERE log_id = ? AND status IN ('pending', 'retry_pending')", (log_id,)).rowcount == 1
 
     def reclaim_stale(self, minutes):
         """Rows a worker claimed and never finished (it died) are tried again."""
         return self.conn.execute(
             "UPDATE notification_logs SET status = 'retry_pending' WHERE status = 'processing'"
-            " AND attempted_at < datetime('now', ?)", (f"-{int(minutes)} minutes",)).rowcount
+            " AND attempted_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
+            (f"-{int(minutes)} minutes",)).rowcount
 
     def mark_sent(self, log_id, provider_message_id=None):
-        self.conn.execute("UPDATE notification_logs SET status = 'sent', sent_at = datetime('now'),"
+        self.conn.execute("UPDATE notification_logs SET status = 'sent',"
+                          " sent_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),"
                           " attempts = attempts + 1, last_error = NULL, provider_message_id = ?"
                           " WHERE log_id = ? AND status IN ('processing', 'pending')",
                           (provider_message_id, log_id))
@@ -1347,30 +1359,40 @@ class DirectoryRepository:
         return self.conn.execute(f"SELECT * FROM {self.VIEWS[role]} WHERE email = ?",
                                  (email,)).fetchone()
 
-    def add(self, role, institutional_id, email, full_name, extra=""):
+    def add(self, role, institutional_id, email, full_name, extra="", department=""):
         """Import/seed only. `extra` is the course (students) or department name
-        (staff, stored as a key into departments)."""
+        (staff, stored as a key into departments). A student's department is
+        `department` (a name, stored as a key; version 12)."""
         table, key = self.TABLES[role]
         column, value = self._extra_column(role, extra)
+        columns, values = [key, "email", "full_name", column], [institutional_id, email,
+                                                                 full_name, value]
+        if role == "student":
+            columns.append("department_id")
+            values.append(self._department_id(department))
         return self.conn.execute(
-            f"INSERT INTO {table} ({key}, email, full_name, {column}) VALUES (?, ?, ?, ?)"
-            f" ON CONFLICT({key}) DO NOTHING", (institutional_id, email, full_name, value)
-        ).rowcount
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(values))})"
+            f" ON CONFLICT({key}) DO NOTHING", values).rowcount
+
+    def _department_id(self, name):
+        name = (name or "").strip()
+        return DepartmentRepository(self.conn).get_or_create(name) if name else None
 
     def _extra_column(self, role, extra):
         if role == "student":
             return "course", extra or ""
-        extra = (extra or "").strip()
-        return "department_id", DepartmentRepository(self.conn).get_or_create(extra) \
-            if extra else None
+        return "department_id", self._department_id(extra)
 
-    def update(self, role, institutional_id, email, full_name, extra=""):
+    def update(self, role, institutional_id, email, full_name, extra="", department=None):
         """Correct a record from the institution's export. Returns 'changed',
-        'same', or 'conflict' (the new email is already on another record)."""
+        'same', or 'conflict' (the new email is already on another record).
+        A student's `department` (a name) is only changed when it is given."""
         table, key = self.TABLES[role]
         current = self.get(role, institutional_id)
-        if (current["email"], current["full_name"], current["extra"]) == (email, full_name,
-                                                                           extra or ""):
+        same_department = (role != "student" or department is None
+                           or current["department"] == (department or "").strip())
+        if same_department and (current["email"], current["full_name"],
+                                current["extra"]) == (email, full_name, extra or ""):
             return "same"
         if self.conn.execute(f"SELECT 1 FROM {table} WHERE email = ? AND {key} != ?",
                              (email, institutional_id)).fetchone():
@@ -1378,6 +1400,9 @@ class DirectoryRepository:
         column, value = self._extra_column(role, extra)
         self.conn.execute(f"UPDATE {table} SET email = ?, full_name = ?, {column} = ?"
                           f" WHERE {key} = ?", (email, full_name, value, institutional_id))
+        if role == "student" and department is not None:
+            self.conn.execute(f"UPDATE {table} SET department_id = ? WHERE {key} = ?",
+                              (self._department_id(department), institutional_id))
         return "changed"
 
     def records(self, role, text=None, extra=None, registered=None, restricted=None,
@@ -1609,34 +1634,40 @@ def _record_column(role):
     return {"student": "student_number", "staff": "staff_id"}[role]
 
 
+# What a no-show was for: the foreign-key column for each kind of source (v12)
+_SOURCE_COLUMN = {"booking": "booking_id", "attendee": "attendee_id"}
+
+
 class NoShowRepository:
-    """no_show_events: at most one per missed booking / event place (UNIQUE source)."""
+    """no_show_events: at most one per missed booking / event place (UNIQUE source).
+    The source is a foreign key: booking_id, or attendee_id for an event place."""
 
     def __init__(self, conn):
         self.conn = conn
 
     def add(self, user_id, role, institutional_id, source_type, source_id, reason=""):
         """True if this source was not penalised before."""
+        column = _SOURCE_COLUMN[source_type]
         return self.conn.execute(
             "INSERT OR IGNORE INTO no_show_events (user_id, student_number, staff_id,"
-            " source_type, source_id, reason) VALUES (?, ?, ?, ?, ?, ?)",
+            f" {column}, reason) VALUES (?, ?, ?, ?, ?)",
             (user_id, institutional_id if role == "student" else None,
-             institutional_id if role == "staff" else None, source_type, source_id,
+             institutional_id if role == "staff" else None, source_id,
              reason)).rowcount == 1
 
     def void(self, source_type, source_id):
         """A corrected outcome: the penalty stops counting (the row stays)."""
         return self.conn.execute(
             "UPDATE no_show_events SET voided_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
-            " WHERE source_type = ? AND source_id = ? AND voided_at IS NULL",
-            (source_type, source_id)).rowcount
+            f" WHERE {_SOURCE_COLUMN[source_type]} = ? AND voided_at IS NULL",
+            (source_id,)).rowcount
 
     def unvoid(self, source_type, source_id):
         """Marked absent again after a correction: the same penalty counts again."""
         return self.conn.execute(
-            "UPDATE no_show_events SET voided_at = NULL WHERE source_type = ?"
-            " AND source_id = ? AND voided_at IS NOT NULL AND forgiven_at IS NULL",
-            (source_type, source_id)).rowcount
+            f"UPDATE no_show_events SET voided_at = NULL WHERE {_SOURCE_COLUMN[source_type]} = ?"
+            " AND voided_at IS NOT NULL AND forgiven_at IS NULL",
+            (source_id,)).rowcount
 
     def forgive(self, user_id, role=None, institutional_id=None):
         """An approved appeal / admin forgiveness: every active penalty stops counting."""
@@ -1655,9 +1686,8 @@ class NoShowRepository:
         return self.conn.execute(
             f"""SELECT COUNT(DISTINCT COALESCE(b.booking_date, eb.booking_date))
                 FROM no_show_events e
-                LEFT JOIN bookings b ON e.source_type = 'booking' AND b.booking_id = e.source_id
-                LEFT JOIN event_attendees a ON e.source_type = 'attendee'
-                                           AND a.attendee_id = e.source_id
+                LEFT JOIN bookings b ON b.booking_id = e.booking_id
+                LEFT JOIN event_attendees a ON a.attendee_id = e.attendee_id
                 LEFT JOIN bookings eb ON eb.booking_id = a.booking_id
                 WHERE e.voided_at IS NULL AND e.forgiven_at IS NULL AND {who}""",
             {"role": role, "key": institutional_id, "user": user_id}).fetchone()[0]

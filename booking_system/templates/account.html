@@ -26,7 +26,7 @@
   <p><strong>{{ record.no_show_count }}</strong> no-show{{ 's' if record.no_show_count != 1 }} counted on your record{% if no_shows.restricted %}, and <strong>booking is {{ 'suspended' if no_shows.restricted_by == 'no_show_rule' else 'restricted' }}{% if no_shows.until %} until {{ no_shows.until|nice_date }}{% endif %}</strong>{% endif %}.</p>
   {% set pending = appeals|selectattr('status', 'equalto', 'pending')|list %}
   {% if pending %}
-  <p>Your appeal sent on {{ pending[0].created_at[:10]|nice_date }} is waiting for a decision.</p>
+  <p>Your appeal sent on {{ (pending[0].created_at|local_time)[:10]|nice_date }} is waiting for a decision.</p>
   {% elif record.no_show_count or record.is_restricted or suspended %}
   <form method="post" action="{{ url_for('account.appeal') }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -36,7 +36,7 @@
   </form>
   {% endif %}
   {% for a in appeals if a.status != 'pending' %}
-  <p class="muted small-text">Appeal of {{ a.created_at[:10]|nice_date }}: <strong>{{ a.status }}</strong>{% if a.admin_notes %} – {{ a.admin_notes }}{% endif %}</p>
+  <p class="muted small-text">Appeal of {{ (a.created_at|local_time)[:10]|nice_date }}: <strong>{{ a.status }}</strong>{% if a.admin_notes %} – {{ a.admin_notes }}{% endif %}</p>
   {% endfor %}
 </section>
 {% endif %}
@@ -145,7 +145,7 @@
       {% if current_user.course %}<div><dt>Course</dt><dd>{{ current_user.course }}</dd></div>{% endif %}
       {% if current_user.department %}<div><dt>Department</dt><dd>{{ current_user.department }}</dd></div>{% endif %}
     </dl>
-    <p class="hint">These come from your university record (verified {{ current_user.identity_verified_at[:10] }}). If something is wrong, ask your Student Office or HR to correct the record.</p>
+    <p class="hint">These come from your university record (verified {{ (current_user.identity_verified_at|local_time)[:10] }}). If something is wrong, ask your Student Office or HR to correct the record.</p>
     {% else %}
     <form method="post" action="{{ url_for('account.update_details') }}" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -159,7 +159,7 @@
           <option value="{{ d.department_id }}" {% if current_user.department_id == d.department_id %}selected{% endif %}>{{ d.name }}</option>
           {% endfor %}
         </select></label>
-      <label>Course<input name="course" value="{{ current_user.course or '' }}" maxlength="120"></label>
+      {% if current_user.role == 'student' %}<label>Course<input name="course" value="{{ current_user.course or '' }}" maxlength="120"></label>{% endif %}
       <p class="hint">University ID and email can only be changed by the Learning Resources team.</p>
       <button type="submit">Save details</button>
     </form>

@@ -275,8 +275,7 @@ class AnalyticsService:
                 "admin_cancelled", "closure_cancelled", "other_cancelled")
 
     def _outcomes(self, where, params):
-        penalised = ("EXISTS (SELECT 1 FROM no_show_events e WHERE e.source_type = 'booking'"
-                     " AND e.source_id = b.booking_id)")
+        penalised = "EXISTS (SELECT 1 FROM no_show_events e WHERE e.booking_id = b.booking_id)"
         resolved = (Status.CANCELLED, Status.COMPLETED, Status.NO_SHOW, Status.RETURNED,
                     Status.RELEASED)
         rows = self._query(

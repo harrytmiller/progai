@@ -139,8 +139,10 @@ def test_only_a_listed_member_of_staff_with_a_linked_account_is_an_admin(conn, d
     configure_admins({"admin@uni.ac.uk", "alice@uni.ac.uk", "staff@uni.ac.uk"})
     assert not is_admin(users.get(data["alice"]))           # a student
     assert not is_admin(users.get(data["staff"]))           # staff, but no staff record link
+    # a guest is always linked to their record (v12) - even then, never an admin
+    DirectoryRepository(conn).add("staff", "S700002", "gus@uni.ac.uk", "Gus Guest", "")
     guest = users.create("S700002", "Gus Guest", "gus@uni.ac.uk", "", role="staff",
-                         is_guest=True)
+                         is_guest=True, staff_id="S700002", verified_at="2026-09-01T09:00:00")
     configure_admins({"admin@uni.ac.uk", "gus@uni.ac.uk"})
     assert not is_admin(users.get(guest))
     # a linked member of staff who isn't listed

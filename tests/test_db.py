@@ -92,9 +92,11 @@ def _insert(conn, data, **over):
                "start_time": "10:00", "end_time": "11:00", "reason": "Individual study", "status_id": 1}
     row.update(over)
     row.setdefault("end_date", row["booking_date"])
+    # (v12: a booking always records its person's role, which must be the account's)
     conn.execute("INSERT INTO bookings (user_id, resource_id, booking_date, end_date, start_time,"
-                 " end_time, reason, status_id) VALUES (:user_id, :resource_id, :booking_date,"
-                 " :end_date, :start_time, :end_time, :reason, :status_id)", row)
+                 " end_time, reason, status_id, booker_role) VALUES (:user_id, :resource_id,"
+                 " :booking_date, :end_date, :start_time, :end_time, :reason, :status_id,"
+                 " (SELECT role FROM users WHERE user_id = :user_id))", row)
 
 
 @pytest.mark.parametrize("field,value", [

@@ -33,7 +33,7 @@ from email.utils import make_msgid
 
 from ..repositories import EmailRepository, VerificationCodeRepository
 from ..security import CODE_LIFETIME
-from ..timeutil import institution_now
+from ..timeutil import institution_now, utc_stamp
 
 log = logging.getLogger("booking.mail")
 MAX_ATTEMPTS = EmailRepository.MAX_ATTEMPTS
@@ -106,6 +106,6 @@ def deliver_pending(conn, config):
         repo.mark_sent(email["email_id"], message_id)
         if is_code:
             codes.extend_from(email["to_address"], email["notification_type"][:-len("_code")],
-                              (clock() + CODE_LIFETIME).isoformat(timespec="seconds"))
+                              utc_stamp(clock() + CODE_LIFETIME))
         sent += 1
     return sent

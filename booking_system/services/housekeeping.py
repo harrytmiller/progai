@@ -37,7 +37,7 @@ from ..repositories import (
     UserRepository,
     VerificationCodeRepository,
 )
-from ..timeutil import institution_now
+from ..timeutil import institution_now, utc_stamp
 from .accounts import AccountService
 from .booking import BookingService
 from .common import DEVICE_TYPES, _ends_at, _starts_at, short_slot
@@ -121,16 +121,17 @@ class Housekeeping:
                 accounts.anonymise(row["user_id"], actor_id=None)
                 summary["anonymised"] += 1
 
-            month_ago = (now - timedelta(days=30)).isoformat(timespec="seconds")
-            summary["purged"] += LoginAttemptRepository(self.conn).delete_before(month_ago)
+            # record-keeping timestamps are all UTC 'YYYY-MM-DDTHH:MM:SSZ' (v12)
+            summary["purged"] += LoginAttemptRepository(self.conn).delete_before(
+                utc_stamp(now - timedelta(days=30)))
             summary["purged"] += VerificationCodeRepository(self.conn).delete_expired(
-                now.isoformat(timespec="seconds"))
+                utc_stamp(now))
             summary["purged"] += FormTokenRepository(self.conn).delete_before(
-                (now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S"))
+                utc_stamp(now - timedelta(days=2)))
             summary["purged"] += EmailRepository(self.conn).delete_sent_before(
-                (now - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"))
+                utc_stamp(now - timedelta(days=90)))
             summary["purged"] += NotificationRepository(self.conn).delete_read_before(
-                (now - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"))
+                utc_stamp(now - timedelta(days=90)))
             # the record of scheduled runs (one every few minutes) is kept for 90 days
             summary["purged"] += self.conn.execute(
                 "DELETE FROM scheduler_runs WHERE status != 'running' AND started_at <"

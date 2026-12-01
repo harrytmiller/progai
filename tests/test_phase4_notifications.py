@@ -61,7 +61,8 @@ def test_a_failed_send_waits_for_a_retry_then_gives_up(conn, monkeypatch):
     row = conn.execute("SELECT * FROM notification_logs WHERE log_id = ?", (log_id,)).fetchone()
     assert (row["status"], row["attempts"]) == ("retry_pending", 1)
     for _ in range(EmailRepository.MAX_ATTEMPTS):
-        conn.execute("UPDATE notification_logs SET attempted_at = datetime('now', '-3 hours')")   # each retry waits longer
+        conn.execute("UPDATE notification_logs SET attempted_at ="
+                     " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 hours')")   # each retry waits longer
         deliver_pending(conn, SMTP)
     row = conn.execute("SELECT * FROM notification_logs WHERE log_id = ?", (log_id,)).fetchone()
     assert (row["status"], row["attempts"]) == ("failed", EmailRepository.MAX_ATTEMPTS)
@@ -70,9 +71,11 @@ def test_a_failed_send_waits_for_a_retry_then_gives_up(conn, monkeypatch):
 def test_an_email_another_worker_is_sending_is_not_sent_twice(conn):
     log_id = EmailRepository(conn).queue("x@uni.ac.uk", "Subject", "Body")
     conn.execute("UPDATE notification_logs SET status = 'processing',"
-                 " attempted_at = datetime('now') WHERE log_id = ?", (log_id,))
+                 " attempted_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE log_id = ?",
+                 (log_id,))
     assert deliver_pending(conn, {"MAIL_BACKEND": "console"}) == 0
-    conn.execute("UPDATE notification_logs SET attempted_at = datetime('now', '-20 minutes')"
+    conn.execute("UPDATE notification_logs SET attempted_at ="
+                 " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes')"
                  " WHERE log_id = ?", (log_id,))                  # the worker died
     assert deliver_pending(conn, {"MAIL_BACKEND": "console"}) == 1
 

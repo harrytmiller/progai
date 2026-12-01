@@ -99,7 +99,8 @@ def test_smtp_delivery_and_retry(conn, monkeypatch):
     assert row["sent_at"] is None and row["attempts"] == 1 and "down" in row["last_error"]
     FakeSMTP.fail = False
     assert deliver_pending(conn, config) == 0          # not yet: the retry waits 5 minutes
-    conn.execute("UPDATE notification_logs SET attempted_at = datetime('now', '-3 hours')")
+    conn.execute("UPDATE notification_logs SET attempted_at ="
+                 " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 hours')")
     assert deliver_pending(conn, config) == 1
     assert FakeSMTP.sent[0]["To"] == "x@uni.ac.uk"
 

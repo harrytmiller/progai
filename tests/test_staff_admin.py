@@ -139,7 +139,9 @@ def test_admin_suspends_and_unsuspends(client, login, conn, data, service, make_
 
 def test_admin_clears_no_shows_and_sets_exemption(client, login, conn, data, service):
     from booking_system.repositories import NoShowRepository
-    NoShowRepository(conn).add(data["alice"], None, None, "booking", 9001)
+    missed = BookingRepository(conn).create(data["alice"], data["room"], "2026-11-10", "10:00",
+                                            "11:00", "Other", status_id=Status.NO_SHOW)
+    NoShowRepository(conn).add(data["alice"], None, None, "booking", missed)
     login("admin@uni.ac.uk")
     client.post(f"/admin/users/{data['alice']}/no-shows/reset")
     client.post(f"/admin/users/{data['alice']}/no-shows/exempt", data={"exempt": "1"})
@@ -147,8 +149,8 @@ def test_admin_clears_no_shows_and_sets_exemption(client, login, conn, data, ser
     assert user["no_show_exempt"] == 1
     # forgiveness is recorded on each no-show (the history is kept, it stops counting)
     assert service.no_show_status(data["alice"])["count"] == 0
-    assert conn.execute("SELECT forgiven_at FROM no_show_events WHERE source_id = 9001"
-                        ).fetchone()[0]
+    assert conn.execute("SELECT forgiven_at FROM no_show_events WHERE booking_id = ?",
+                        (missed,)).fetchone()[0]
 
 
 def test_deleting_someone_with_history_anonymises_them(client, login, conn, data):

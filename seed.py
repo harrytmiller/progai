@@ -40,7 +40,7 @@ import argparse
 import json
 import os
 import random
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from booking_system import database_path, load_env_file
@@ -60,6 +60,7 @@ from booking_system.repositories import (
     WaitlistRepository,
 )
 from booking_system.services import BookingError, BookingRequest, BookingService
+from booking_system.timeutil import utc_stamp
 from booking_system.validation import from_minutes, to_minutes
 
 ROOT = Path(__file__).resolve().parent
@@ -198,11 +199,11 @@ def _seed(db_path, today, weeks_back, weeks_ahead, rng_seed):
 
     users = UserRepository(conn)
     directory = DirectoryRepository(conn)
-    verified = datetime.combine(today, datetime.min.time()).isoformat(timespec="seconds")
+    verified = utc_stamp(datetime.combine(today, datetime.min.time()))   # UTC, as stored
 
     def student(number, name, email, course, password_hash="", department=None):
         """A directory record plus a linked account (password_hash None: record only)."""
-        directory.add("student", number, email, name, course)      # never overwrites
+        directory.add("student", number, email, name, course, department)  # never overwrites
         if password_hash is None:
             return None
         return users.create(number, name, email, password_hash, role="student",
@@ -361,7 +362,8 @@ def _bookings(conn, service, rng, res, student_ids, keen, start_day, end_day, to
             # realistic lead time: most bookings are made 0-7 days ahead
             lead = min(rng.choices([0, 1, 2, 3, 5, 7, 10, 14], [3, 4, 3, 2, 2, 2, 1, 1])[0],
                        max((d - start_day).days, 0))
-            made = f"{d - timedelta(days=lead)} {rng.randint(8, 20):02d}:{rng.randint(0, 59):02d}:00"
+            hour, minute = rng.randint(8, 20), rng.randint(0, 59)     # local time it was made
+            made = utc_stamp(datetime.combine(d - timedelta(days=lead), time(hour, minute)))
             conn.execute("UPDATE bookings SET created_at = ? WHERE booking_id = ?",
                          (made, booking_id))
             roll = rng.random()

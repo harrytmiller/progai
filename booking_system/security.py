@@ -12,8 +12,10 @@ import hmac
 import secrets
 import struct
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import quote
+
+from .timeutil import local_to_utc, parse_utc, utc_stamp
 
 TOTP_STEP = 30
 TOTP_DIGITS = 6
@@ -81,10 +83,10 @@ def lockout_remaining(attempts, email, ip_address, now, threshold, minutes):
     `attempts` is a LoginAttemptRepository; counts come from the database so
     the limit holds across server processes.
     """
-    since = (now - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    since = utc_stamp(now - timedelta(minutes=minutes))   # attempts are stored in UTC (v12)
     if (attempts.failures_since(email, since) >= threshold
             or attempts.ip_failures_since(ip_address, since) >= IP_FAILURE_LIMIT):
         last = attempts.last_failure(email) or since
-        unlock = datetime.fromisoformat(last) + timedelta(minutes=minutes)
-        return max(1, int((unlock - now).total_seconds() // 60) + 1)
+        unlock = parse_utc(last) + timedelta(minutes=minutes)
+        return max(1, int((unlock - local_to_utc(now)).total_seconds() // 60) + 1)
     return 0

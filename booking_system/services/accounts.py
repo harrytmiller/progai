@@ -28,11 +28,11 @@ from .. import codes
 from ..db import transaction
 from ..passwords import hash_password
 from ..permissions import admin_emails, is_admin
+from ..timeutil import utc_stamp
 from ..repositories import (
     AppealRepository,
     AuditRepository,
     BookingRepository,
-    DepartmentRepository,
     DirectoryRepository,
     EmailRepository,
     LoginAttemptRepository,
@@ -74,14 +74,15 @@ class AccountService:
         self.notifier = Notifier(conn, base_url)
 
     def _now(self):
-        return self.clock().isoformat(timespec="seconds")
+        """Now, as record-keeping timestamps are stored (UTC, v12)."""
+        return utc_stamp(self.clock())
 
     # ------------------------------------------------------------- codes
     def _record_send(self, email, purpose, code_hash, payload, ip_address=""):
         """Store a code row if the per-address and per-client limits allow.
         Returns False when a limit is reached (the caller still shows the same page)."""
         now = self.clock()
-        since = (now - CODE_LIFETIME).isoformat(timespec="seconds")
+        since = utc_stamp(now - CODE_LIFETIME)
         if self.codes.sent_since(email, purpose, since) >= MAX_CODES_PER_WINDOW:
             log.warning("Code limit reached for an address (%s)", purpose)
             return False
@@ -89,8 +90,7 @@ class AccountService:
                 self.MAX_CODES_PER_IP:
             log.warning("Code limit reached for client %s (%s)", ip_address, purpose)
             return False
-        self.codes.add(email, purpose, code_hash, (now + CODE_LIFETIME).isoformat(timespec="seconds"),
-                       now.isoformat(timespec="seconds"),
+        self.codes.add(email, purpose, code_hash, utc_stamp(now + CODE_LIFETIME), utc_stamp(now),
                        json.dumps(payload) if payload is not None else None, ip_address)
         return True
 
@@ -239,10 +239,9 @@ class AccountService:
         """Name, course and department come from the directory record."""
         if role == "student":
             return {"full_name": record["full_name"], "course": record["course"] or None,
-                    "department_id": None}
-        department_id = (DepartmentRepository(self.conn).get_or_create(record["department"])
-                         if record["department"] else None)
-        return {"full_name": record["full_name"], "course": None, "department_id": department_id}
+                    "department_id": record["department_id"]}
+        return {"full_name": record["full_name"], "course": None,
+                "department_id": record["department_id"]}
 
     def guest_identity(self, role, institutional_id, email):
         """Inside a transaction, after the email code: the guest record to book
@@ -437,8 +436,7 @@ class AccountService:
             if clash is not None and clash["user_id"] != user_id:
                 raise BookingError(f"{record['email']} is already used by account "
                                    f"#{clash['user_id']}.", codes.ACCOUNT_ALREADY_EXISTS)
-            department = (DepartmentRepository(self.conn).get_or_create(record["department"])
-                          if role == "staff" and record["department"] else user["department_id"])
+            department = record["department_id"]      # the new record's, for either role
             self.conn.execute(
                 "UPDATE users SET student_number = ?, staff_id = ?, local_id = NULL, role = ?,"
                 " email = ?, full_name = ?, course = ?, department_id = ?,"
@@ -499,8 +497,11 @@ class AccountService:
         if not student_number:
             return
         self.conn.execute(
-            "UPDATE event_attendees SET status = 'cancelled' WHERE student_number = ?"
-            " AND status = 'confirmed' AND booking_id IN (SELECT booking_id FROM bookings"
+            "UPDATE event_attendees SET status = 'cancelled',"
+            " cancelled_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),"
+            " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+            " WHERE student_number = ? AND status = 'confirmed'"
+            " AND booking_id IN (SELECT booking_id FROM bookings"
             " WHERE booking_date || 'T' || start_time > ?)",
             (student_number, self.clock().isoformat(timespec="minutes")))
         self.conn.execute("UPDATE event_attendees SET student_number = NULL"

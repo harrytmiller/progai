@@ -1,4 +1,4 @@
--- Campus Learning Resource Booking System - relational schema (SQLite), version 11
+-- Campus Learning Resource Booking System - relational schema (SQLite), version 12
 --
 -- Third normal form: lookup tables for departments, resource types, booking
 -- statuses and booking reasons; bookings reference users and resources by
@@ -20,6 +20,12 @@
 --     belong to devices only (CHECK and triggers)
 --   * people and resources with booking history cannot be hard-deleted
 --   * the audit log can only be appended to (triggers)
+--   * version 12: a new guest is always a verified student or staff record; a
+--     booking always records the role of the account it is for, and only a guest
+--     holds a guest booking; a course is on students only; a cancelled event place
+--     says when; a no-show is a foreign key to a real booking or event place, on
+--     the account's own record; every record-keeping timestamp is UTC
+--     'YYYY-MM-DDTHH:MM:SSZ' (booking dates and times stay local)
 --
 -- No stored copies of derivable values (versions 7 and 8): a person's no-show
 -- count is counted from no_show_events, a device's due-back time is its end
@@ -48,6 +54,8 @@ CREATE TABLE IF NOT EXISTS institutional_students (
     email           TEXT NOT NULL UNIQUE CHECK (email = lower(email) AND email LIKE '%_@_%._%'),
     full_name       TEXT NOT NULL CHECK (length(trim(full_name)) > 0),
     course          TEXT NOT NULL DEFAULT '',
+    -- the department the student belongs to (version 12; staff records already had one)
+    department_id   INTEGER REFERENCES departments(department_id) ON DELETE SET NULL,
     is_restricted   INTEGER NOT NULL DEFAULT 0 CHECK (is_restricted IN (0, 1)),
     restricted_by   TEXT CHECK (restricted_by IS NULL
                                 OR restricted_by IN ('no_show_rule', 'admin')),
@@ -109,13 +117,20 @@ CREATE TABLE IF NOT EXISTS users (
     no_show_exempt  INTEGER NOT NULL DEFAULT 0 CHECK (no_show_exempt IN (0, 1)),
     last_login_at   TEXT,
     anonymised_at   TEXT,                          -- personal data erased
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     -- the directory link must match the role (no polymorphic key)
     CHECK (student_number IS NULL OR role = 'student'),
     CHECK (staff_id IS NULL OR role = 'staff'),
     CHECK ((local_id IS NULL) = (student_number IS NOT NULL OR staff_id IS NOT NULL)),
     CHECK ((student_number IS NULL AND staff_id IS NULL) = (identity_verified_at IS NULL)),
-    CHECK (is_guest = 0 OR password_hash = '')
+    CHECK (is_guest = 0 OR password_hash = ''),
+    -- version 12: a course belongs to students only; emails are stored in lower
+    -- case (as on the directory records); a suspension is a real date and its
+    -- reason only exists with one
+    CHECK (course IS NULL OR role = 'student'),
+    CHECK (email = lower(email)),
+    CHECK (suspended_until IS NULL OR date(suspended_until) IS suspended_until),
+    CHECK (suspension_reason IS NULL OR suspended_until IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role, anonymised_at);
 
@@ -178,7 +193,7 @@ CREATE TABLE IF NOT EXISTS recurring_series (
     occurrences     INTEGER NOT NULL CHECK (occurrences BETWEEN 2 AND 52),
     interval_weeks  INTEGER NOT NULL DEFAULT 1 CHECK (interval_weeks IN (1, 2)),
     reason          TEXT NOT NULL REFERENCES booking_reasons(name),
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_series_user ON recurring_series(user_id);
 CREATE INDEX IF NOT EXISTS idx_series_resource ON recurring_series(resource_id);
@@ -197,7 +212,9 @@ CREATE TABLE IF NOT EXISTS bookings (
     booking_type    TEXT NOT NULL DEFAULT 'standard'
                     CHECK (booking_type IN ('standard', 'staff_private', 'staff_event',
                                             'device_loan', 'computer_request')),
-    booker_role     TEXT CHECK (booker_role IS NULL OR booker_role IN ('student', 'staff')),
+    -- the role of the person it is for, when it was made (version 12: always set,
+    -- and a trigger checks it is that account's role)
+    booker_role     TEXT NOT NULL CHECK (booker_role IN ('student', 'staff')),
     -- made without logging in (a verified guest); who it was is the user row,
     -- which stays the same if the guest registers later
     booked_as_guest INTEGER NOT NULL DEFAULT 0 CHECK (booked_as_guest IN (0, 1)),
@@ -229,16 +246,15 @@ CREATE TABLE IF NOT EXISTS bookings (
     checked_in_at   TEXT,                          -- when the person arrived
     reminder_sent_at TEXT,
     created_by      INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     -- both times are validated HH:MM above, so text order equals time order
     CHECK (end_date > booking_date OR end_time > start_time),
     -- rooms: the same day, or on into the next morning (overnight, under 24 h)
     CHECK (end_date = booking_date OR booking_type IN ('device_loan', 'computer_request')
            OR (julianday(end_date) - julianday(booking_date) = 1 AND end_time <= start_time)),
     CHECK ((booking_type = 'staff_event') = (event_capacity IS NOT NULL)),
-    CHECK (booking_type NOT IN ('staff_private', 'staff_event')
-           OR booker_role IS NULL OR booker_role = 'staff'),
+    CHECK (booking_type NOT IN ('staff_private', 'staff_event') OR booker_role = 'staff'),
     CHECK (booking_type IN ('device_loan', 'computer_request') OR actual_return_at IS NULL),
     CHECK (status_id NOT IN (6, 7) OR booking_type IN ('device_loan', 'computer_request')),
     CHECK ((status_id = 7) = (actual_return_at IS NOT NULL)),
@@ -279,12 +295,19 @@ CREATE TABLE IF NOT EXISTS event_attendees (
     cancelled_at    TEXT,
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    UNIQUE (booking_id, student_number)
+    UNIQUE (booking_id, student_number),
+    -- version 12: a cancelled place says when; attendance is only recorded on a place
+    -- that was kept
+    CHECK ((status = 'cancelled') = (cancelled_at IS NOT NULL)),
+    CHECK (outcome IS NULL OR status = 'confirmed')
 );
 
 -- One row per qualifying missed booking or event place: a person can be
 -- penalised at most once for each (UNIQUE source). A person's no-show count
 -- is the number of their rows not voided (corrected) or forgiven.
+-- Version 12: what was missed is a real foreign key - booking_id for a booking,
+-- attendee_id for an event place (exactly one) - so it can never point at
+-- nothing; source_type / source_id are generated from them.
 CREATE TABLE IF NOT EXISTS no_show_events (
     no_show_id      INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id         INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
@@ -295,14 +318,17 @@ CREATE TABLE IF NOT EXISTS no_show_events (
                                                    WHEN staff_id IS NOT NULL THEN 'staff' END)
                     VIRTUAL,
     institutional_id TEXT GENERATED ALWAYS AS (COALESCE(student_number, staff_id)) VIRTUAL,
-    source_type     TEXT NOT NULL CHECK (source_type IN ('booking', 'attendee')),
-    source_id       INTEGER NOT NULL,
+    booking_id      INTEGER UNIQUE REFERENCES bookings(booking_id) ON DELETE RESTRICT,
+    attendee_id     INTEGER UNIQUE REFERENCES event_attendees(attendee_id) ON DELETE RESTRICT,
+    source_type     TEXT GENERATED ALWAYS AS (CASE WHEN booking_id IS NOT NULL THEN 'booking'
+                                                   ELSE 'attendee' END) VIRTUAL,
+    source_id       INTEGER GENERATED ALWAYS AS (COALESCE(booking_id, attendee_id)) VIRTUAL,
     reason          TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     voided_at       TEXT,
     forgiven_at     TEXT,
     CHECK (student_number IS NULL OR staff_id IS NULL),
-    UNIQUE (source_type, source_id)
+    CHECK ((booking_id IS NULL) != (attendee_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_no_show_student ON no_show_events(student_number)
     WHERE student_number IS NOT NULL;
@@ -468,7 +494,7 @@ CREATE TABLE IF NOT EXISTS closures (
     end_time        TEXT CHECK (end_time IS NULL OR (end_time GLOB '[0-2][0-9]:[0-5][0-9]'
                                                      AND end_time <= '24:00')),
     reason          TEXT NOT NULL DEFAULT '',
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     CHECK ((start_time IS NULL AND end_time IS NULL)
            OR (start_time IS NOT NULL AND end_time IS NOT NULL AND end_time > start_time))
 );
@@ -511,7 +537,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     subject         TEXT NOT NULL,
     body            TEXT NOT NULL DEFAULT '',
     link            TEXT,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     read_at         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
@@ -536,7 +562,7 @@ CREATE TABLE IF NOT EXISTS notification_logs (
     attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     last_error      TEXT,
     provider_message_id TEXT,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     attempted_at    TEXT,
     sent_at         TEXT,
     CHECK ((status = 'sent') = (sent_at IS NOT NULL))
@@ -558,7 +584,7 @@ CREATE TABLE IF NOT EXISTS waitlist (
     status          TEXT NOT NULL DEFAULT 'waiting'
                     CHECK (status IN ('waiting', 'booked', 'expired', 'left')),
     booking_id      INTEGER REFERENCES bookings(booking_id) ON DELETE SET NULL,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     CHECK (end_time > start_time)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_waitlist_unique_waiting
@@ -590,7 +616,7 @@ CREATE TABLE IF NOT EXISTS verification_codes (
     attempts        INTEGER NOT NULL DEFAULT 0,
     payload         TEXT,                          -- pending registration / booking (JSON)
     ip_address      TEXT NOT NULL DEFAULT '',
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_codes_email ON verification_codes(email, purpose);
 CREATE INDEX IF NOT EXISTS idx_codes_ip ON verification_codes(ip_address, created_at);
@@ -605,7 +631,7 @@ CREATE TABLE IF NOT EXISTS form_tokens (
     actor           TEXT NOT NULL DEFAULT '',      -- user id, or the verified guest email
     operation       TEXT NOT NULL DEFAULT '',
     fingerprint     TEXT NOT NULL DEFAULT '',      -- sha256 of the canonical request
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
 -- Scheduled checks: one row per run. A run that hasn't finished holds the
@@ -630,7 +656,7 @@ CREATE TABLE IF NOT EXISTS migration_quarantine (
     table_name      TEXT NOT NULL,
     row_data        TEXT NOT NULL CHECK (json_valid(row_data)),
     reason          TEXT NOT NULL,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
 -- ------------------------------------------------------------------ views
@@ -640,10 +666,11 @@ CREATE TABLE IF NOT EXISTS migration_quarantine (
 -- same shape.
 CREATE VIEW IF NOT EXISTS student_records AS
 SELECT s.*, s.student_number AS institutional_id, s.course AS extra,
+       COALESCE(d.name, '') AS department,
        (SELECT COUNT(*) FROM no_show_events e
         WHERE e.student_number = s.student_number
           AND e.voided_at IS NULL AND e.forgiven_at IS NULL) AS no_show_count
-FROM institutional_students s;
+FROM institutional_students s LEFT JOIN departments d ON d.department_id = s.department_id;
 
 CREATE VIEW IF NOT EXISTS staff_records AS
 SELECT f.*, f.staff_id AS institutional_id, COALESCE(d.name, '') AS department,
@@ -779,4 +806,57 @@ CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
 BEFORE DELETE ON audit_logs
 BEGIN
     SELECT RAISE(ABORT, 'audit_log_is_append_only');
+END;
+
+-- Version 12. A guest is always a verified student or staff record: a new guest
+-- row (or an account turned into one) must be linked. Older guest rows from
+-- before identities were verified (version 3 and earlier) are kept as they are.
+CREATE TRIGGER IF NOT EXISTS trg_users_guest_linked_insert
+BEFORE INSERT ON users
+WHEN NEW.is_guest = 1 AND NEW.student_number IS NULL AND NEW.staff_id IS NULL
+BEGIN
+    SELECT RAISE(ABORT, 'guest_without_record');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_users_guest_linked_update
+BEFORE UPDATE OF is_guest, student_number, staff_id ON users
+WHEN NEW.is_guest = 1 AND NEW.student_number IS NULL AND NEW.staff_id IS NULL
+     AND (OLD.is_guest = 0 OR OLD.student_number IS NOT NULL OR OLD.staff_id IS NOT NULL)
+BEGIN
+    SELECT RAISE(ABORT, 'guest_without_record');
+END;
+
+-- Version 12. A booking records the role of the account it is for, and only a
+-- guest identity can hold a booking made as a guest. Checked when the booking is
+-- made or moved to another person: the role stays as it was if the person later
+-- moves to another record (history), and a guest who registers keeps the flag.
+CREATE TRIGGER IF NOT EXISTS trg_bookings_person_insert
+BEFORE INSERT ON bookings
+BEGIN
+    SELECT RAISE(ABORT, 'booker_role_mismatch')
+    WHERE NEW.booker_role IS NOT (SELECT role FROM users WHERE user_id = NEW.user_id);
+    SELECT RAISE(ABORT, 'guest_booking_by_account')
+    WHERE NEW.booked_as_guest = 1
+      AND (SELECT is_guest FROM users WHERE user_id = NEW.user_id) IS NOT 1;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_bookings_person_update
+BEFORE UPDATE OF user_id ON bookings
+WHEN NEW.user_id IS NOT OLD.user_id
+BEGIN
+    SELECT RAISE(ABORT, 'booker_role_mismatch')
+    WHERE NEW.booker_role IS NOT (SELECT role FROM users WHERE user_id = NEW.user_id);
+END;
+
+-- Version 12. A no-show recorded against an account and a university record
+-- names the account's own record (the account may move to another record later;
+-- its earlier no-shows stay with the record they were counted against).
+CREATE TRIGGER IF NOT EXISTS trg_no_show_person_insert
+BEFORE INSERT ON no_show_events
+WHEN NEW.user_id IS NOT NULL AND (NEW.student_number IS NOT NULL OR NEW.staff_id IS NOT NULL)
+BEGIN
+    SELECT RAISE(ABORT, 'no_show_wrong_record')
+    WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.user_id = NEW.user_id
+                        AND u.student_number IS NEW.student_number
+                        AND u.staff_id IS NEW.staff_id);
 END;

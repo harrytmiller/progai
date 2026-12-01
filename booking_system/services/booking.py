@@ -45,7 +45,7 @@ from ..repositories import (
     UserRepository,
     WaitlistRepository,
 )
-from ..timeutil import institution_now, local_time_problem
+from ..timeutil import institution_now, local_time_problem, utc_stamp
 from ..validation import (
     from_minutes,
     iso,
@@ -1028,7 +1028,7 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
 
     def mark_reminded(self, booking_id):
         self.bookings.update(booking_id,
-                             reminder_sent_at=self.clock().isoformat(timespec="minutes"))
+                             reminder_sent_at=utc_stamp(self.clock()))
 
     # ============================================================ devices
     # Device circulation lives in services/devices.py.

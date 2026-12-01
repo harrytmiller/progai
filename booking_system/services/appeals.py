@@ -26,7 +26,7 @@ from ..repositories import (
     NoShowRepository,
     UserRepository,
 )
-from ..timeutil import institution_now
+from ..timeutil import institution_now, utc_stamp
 from ..validation import ValidationError
 from .booking import BookingError, BookingService, identity
 from .common import refuse_own
@@ -54,7 +54,7 @@ class AppealService:
         self.bookings = BookingService(conn, clock, base_url)
 
     def _now(self):
-        return self.clock().isoformat(timespec="seconds")
+        return utc_stamp(self.clock())          # a record-keeping timestamp (UTC, v12)
 
     def _verified_user(self, user_id):
         user = self.users.get(user_id)

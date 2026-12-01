@@ -437,9 +437,12 @@ def test_correcting_a_no_show_never_restricts(service, conn, data, stu):
     """Four no-shows carried over by the upgrade, unrestricted: a correction only
     lowers the count (only a NEW no-show can restrict)."""
     from booking_system.repositories import NoShowRepository
-    for source in range(9001, 9005):
+    missed = [BookingRepository(conn).create(stu, data["room"], f"2026-10-0{day}", "10:00",
+                                             "11:00", "Other", status_id=Status.NO_SHOW)
+              for day in range(1, 5)]                       # (a no-show is for a real booking)
+    for source in missed:
         NoShowRepository(conn).add(stu, "student", "0000901", "booking", source)
-    service.void_penalty("booking", 9001, stu)
+    service.void_penalty("booking", missed[0], stu)
     assert (record(conn)["no_show_count"], record(conn)["is_restricted"]) == (3, 0)
     assert emails(conn, "restriction_notice") == 0
 

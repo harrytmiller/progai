@@ -47,7 +47,7 @@
   <h2 id="appeal-h">Your university record</h2>
   <p><strong>{{ appeal.record.no_show_count }}</strong> no-show{{ 's' if appeal.record.no_show_count != 1 }} counted{% if appeal.status.restricted %}, and <strong>booking is suspended{% if appeal.status.until %} until {{ appeal.status.until|nice_date }}{% endif %}</strong>{% endif %}.</p>
   {% if appeal.pending %}
-  <p>Your appeal sent on {{ appeal.pending.created_at[:10]|nice_date }} is waiting for a decision.</p>
+  <p>Your appeal sent on {{ (appeal.pending.created_at|local_time)[:10]|nice_date }} is waiting for a decision.</p>
   {% else %}
   <form method="post" action="{{ url_for('public.guest_appeal', token=booking.manage_token) }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -129,7 +129,7 @@
 <details>
   <summary>History of this booking</summary>
   <ul class="timeline">
-    {% for e in events %}<li><span class="muted">{{ e.created_at }}</span> {{ e.action|replace('_', ' ') }}{% if e.details %}: {{ e.details }}{% endif %}</li>{% endfor %}
+    {% for e in events %}<li><span class="muted">{{ e.created_at|local_time }}</span> {{ e.action|replace('_', ' ') }}{% if e.details %}: {{ e.details }}{% endif %}</li>{% endfor %}
   </ul>
 </details>
 {% endif %}

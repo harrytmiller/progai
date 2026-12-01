@@ -59,8 +59,10 @@ def test_check_in_button_on_account_page(client, login, conn, data):
 
 def test_guest_checks_in_from_their_link(client, conn, data):
     bid = booking_at(conn, data, "09:00", "10:00")
-    conn.execute("UPDATE users SET is_guest = 1, password_hash = '' WHERE user_id = ?",
-                 (data["alice"],))
+    # a guest is always linked to their university record (v12)
+    conn.execute("UPDATE users SET is_guest = 1, password_hash = '', student_number = '1111111',"
+                 " local_id = NULL, identity_verified_at = '2026-09-01T09:00:00'"
+                 " WHERE user_id = ?", (data["alice"],))
     token = BookingRepository(conn).get(bid)["manage_token"]
     client.post(f"/booking/{token}/checkin")
     assert BookingRepository(conn).get(bid)["checked_in_at"]

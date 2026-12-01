@@ -25,7 +25,7 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt     # Windows
 python seed.py --reset      # demo data (development only); creates .env if there is none
 python run.py               # open http://127.0.0.1:5000
-python -m pytest            # 881 automated tests with a coverage report (94%)
+python -m pytest            # 904 automated tests with a coverage report
 ```
 
 > **Windows:** keep the project in a short folder such as `C:\dev\campus_booking`.
@@ -108,7 +108,7 @@ so registering later turns it into the account and every guest booking shows the
 
 ```
 booking_system/
-  schema.sql        DDL (v11): directory, users, resources, bookings, attendees, appeals,
+  schema.sql        DDL (v12): directory, users, resources, bookings, attendees, appeals,
                     audit log, notification log... with FKs, CHECKs, indexes and triggers
   db.py             connections, transactions (BEGIN IMMEDIATE + savepoints), migrations
                     with backup, quarantine and fail-closed row counts

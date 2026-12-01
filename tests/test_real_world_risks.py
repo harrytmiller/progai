@@ -30,6 +30,7 @@ from booking_system.services.events import EventService
 from booking_system.services.housekeeping import Housekeeping
 from booking_system.services.mail import deliver_pending
 from booking_system.services.scheduler import run_scheduled_checks
+from booking_system.timeutil import utc_stamp
 
 from .conftest import THURSDAY, TODAY
 
@@ -183,20 +184,21 @@ def test_a_late_return_is_solved_by_moving_the_next_booking(client, login, servi
 
 # -------------------------------------------------- mail and scheduler outages
 def test_a_code_sent_late_is_valid_for_its_full_lifetime(app, conn, clock):
-    stamp = clock().isoformat(timespec="seconds")
+    stamp = utc_stamp(clock())                   # codes are stored in UTC (v12)
     codes_repo = VerificationCodeRepository(conn)
     codes_repo.add("late@uni.ac.uk", "register", "x",
-                   (clock() + timedelta(minutes=10)).isoformat(timespec="seconds"), stamp)
+                   utc_stamp(clock() + timedelta(minutes=10)), stamp)
     EmailRepository(conn).queue("late@uni.ac.uk", "Your code", "123456", "register_code")
     clock.advance(minutes=40)                    # the mail relay was down; it has expired
     deliver_pending(conn, app.config)
-    row = codes_repo.active("late@uni.ac.uk", "register", clock().isoformat(timespec="seconds"))
-    assert row["expires_at"] == (clock() + CODE_LIFETIME).isoformat(timespec="seconds")
+    row = codes_repo.active("late@uni.ac.uk", "register", utc_stamp(clock()))
+    assert row["expires_at"] == utc_stamp(clock() + CODE_LIFETIME)
 
 
 def test_a_code_email_a_day_old_is_never_sent(app, conn):
     log_id = EmailRepository(conn).queue("old@uni.ac.uk", "Your code", "123456", "register_code")
-    conn.execute("UPDATE notification_logs SET created_at = datetime('now', '-25 hours')"
+    conn.execute("UPDATE notification_logs SET created_at ="
+                 " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-25 hours')"
                  " WHERE log_id = ?", (log_id,))
     deliver_pending(conn, app.config)
     row = conn.execute("SELECT status, last_error FROM notification_logs WHERE log_id = ?",
@@ -227,7 +229,8 @@ def test_a_mail_outage_does_not_use_up_the_retries_in_seconds(app, client, conn,
         client.get("/")
     assert state() == ("retry_pending", 1)       # tried once, then waits its turn
     assert tried[:2] == ["a@uni.ac.uk", "b@uni.ac.uk"] and len(tried) == 2  # one try per pass
-    conn.execute("UPDATE notification_logs SET attempted_at = datetime('now', '-6 minutes')"
+    conn.execute("UPDATE notification_logs SET attempted_at ="
+                 " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 minutes')"
                  " WHERE log_id = ?", (first,))
     client.get("/")
     assert state() == ("retry_pending", 2)       # the next try after 5 minutes
@@ -251,7 +254,8 @@ def test_health_shows_late_checks_and_delayed_email_without_personal_data(client
     run_scheduled_checks(conn, clock)
     assert client.get("/healthz").get_json()["status"] == "ok"
     log_id = EmailRepository(conn).queue("x@uni.ac.uk", "Subject", "Body")
-    conn.execute("UPDATE notification_logs SET created_at = datetime('now', '-10 minutes')"
+    conn.execute("UPDATE notification_logs SET created_at ="
+                 " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes')"
                  " WHERE log_id = ?", (log_id,))
     res = client.get("/healthz")
     assert res.get_json()["status"] == "degraded" and res.get_json()["email"]["waiting"] == 1
