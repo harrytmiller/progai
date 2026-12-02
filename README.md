@@ -5,7 +5,7 @@ equipment, loanable devices (laptops, cameras, audio kits), academic support ses
 group-work spaces into one place: self-service booking with check-in, identities verified
 against the university's records, device loans with collection and return, staff events
 students can sign up to, clash detection that holds even under simultaneous requests,
-no-show tracking with appeals, a waiting list, recurring bookings, staff and admin areas,
+no-show tracking with appeals, recurring bookings, staff and admin areas,
 notifications and an analytics dashboard.
 
 **Stack:** Python 3.11+, Flask, SQLite (standard `sqlite3` module, hand-written SQL),
@@ -108,7 +108,7 @@ so registering later turns it into the account and every guest booking shows the
 | `/events` | Everyone | Upcoming staff events; verified students take or give up a place |
 | `/booking/<link>` | Guests | Private link (emailed): check in, move or cancel; ask to keep a device longer; appeal no-shows or a suspension |
 | `/login`, `/register` | Everyone | Log in with a password and a one-time code, reset a forgotten password with an emailed token, or register with your university details and an emailed code |
-| `/account` | Logged in | Upcoming bookings, loans and requests; check in; reschedule; cancel; missed-booking counter; **no-show appeal**; waiting list; history; password; two-step sign-in; delete account |
+| `/account` | Logged in | Upcoming bookings, loans and requests; check in; reschedule; cancel; missed-booking counter; **no-show appeal**; history; password; two-step sign-in; delete account |
 | `/staff` | Staff (admins are staff) | Today's department bookings with attendance; recurring bookings; **your events and who signed up**; department analytics |
 | `/admin` | Admins (staff listed in `ADMIN_EMAILS`) | Bookings, **Requests & appeals** (extra study-room appointments, more devices for staff, computer and specialist equipment requests, device loan extensions, appeals), **Loans** (check devices out and back in, holds, releases), Student and staff records, Manage resources (room **availability slots**, device **collection days**), Availability, Accounts, Analytics, Settings, Audit log, Outbox |
 
@@ -135,7 +135,7 @@ booking_system/
     common.py         the booking request, errors, state machine, shared helpers
     noshows.py        the no-show rule: warnings, suspensions, restrictions
     resource_changes.py  closures, opening hours, availability slots, deactivation
-    waitlist.py / series.py   the waiting list; recurring bookings
+    series.py       recurring bookings
     availability.py read-only: opening hours, closures, free slots, search (no writes)
     devices.py      device circulation: check-out, return, holds, releases, approvals,
                     extensions, moving a booking to another unit when a return is late
@@ -182,7 +182,6 @@ erDiagram
     BOOKINGS ||--o{ EVENT_ATTENDEES : "event places"
     RECURRING_SERIES ||--o{ BOOKINGS : "generates"
     USERS ||--o{ NOTIFICATIONS : "receives"
-    USERS ||--o{ WAITLIST : "waits"
 
     INSTITUTIONAL_STUDENTS { text student_number PK
                              text email UK

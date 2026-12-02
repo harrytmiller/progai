@@ -60,7 +60,8 @@ own earlier work if your Git history shows the tests landing before the code.
 | FR11 | Staff area scoped to department | `test_staff_admin::test_staff_see_*`, `test_staff_mark_attendance_only_*`, `test_staff_analytics_*`, `test_role_access` |
 | FR12 | Student records, suspension, anonymisation | `test_staff_admin::test_student_record_page`, `test_admin_suspends_*`, `test_deleting_*` |
 | FR13 | Notifications and email | `test_features::test_booking_sends_*`, `test_a_refused_booking_sends_nothing`, `test_smtp_delivery_and_retry` |
-| FR14 | Waiting list | `test_features::test_waitlist*`, `test_cannot_join_waitlist_*` |
+| Attack | Booking as many as possible (student and guest) | `test_booking_attack.py` |
+| FR14 | Waiting list (removed in v15) | `test_waitlist_removed.py` (table dropped on upgrade, routes gone, no text left) |
 | FR15 | Recurring bookings | `test_features::test_staff_create_a_weekly_series_*`, `test_cancel_the_rest_of_a_series` |
 | FR16 | Audit trail | `test_attendance::test_every_change_is_recorded`, `test_deleting_a_booking_leaves_an_audit_record` |
 | NFR1 | Security: auth, sessions, CSRF, XSS, injection | `test_auth.py`, `test_hardening::test_security_headers`, `test_no_inline_javascript_anywhere`, `test_routes::test_csrf_protection`, `test_repositories::test_search_text_is_parameterised` |

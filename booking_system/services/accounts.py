@@ -449,8 +449,8 @@ class AccountService:
             self._refuse_last_admin(user)
             identity = [(role, key) for role, key in (("student", user["student_number"]),
                                                        ("staff", user["staff_id"])) if key]
-            # Anonymise FIRST: this also takes them off every waiting list, so
-            # cancelling their bookings below can't re-book them from their own list.
+            # Anonymise FIRST, so the bookings cancelled below belong to an
+            # already-anonymous account.
             self.users.anonymise(user_id, self._now())
             for booking in BookingRepository(self.conn).for_user(user_id, today):
                 service.cancel_for_account_closure(booking, actor_id or user_id)

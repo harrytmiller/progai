@@ -169,7 +169,7 @@ def test_the_database_cannot_store_admin_as_a_role(conn, data):
 
 def test_admins_keep_every_staff_permission(conn, data):
     admin = UserRepository(conn).get(data["admin"])
-    for permission in ("book", "join_waitlist", "view_department_bookings", "mark_attendance",
+    for permission in ("book", "view_department_bookings", "mark_attendance",
                        "create_recurring", "view_department_analytics", *ADMIN_ONLY):
         assert can(admin, permission), permission
     assert not any(can(UserRepository(conn).get(data["staff"]), p) for p in ADMIN_ONLY)

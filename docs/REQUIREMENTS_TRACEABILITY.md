@@ -5,7 +5,7 @@ externally unverified (needs a real external service); **P** = partially impleme
 gap is stated); **N/A** = not applicable (with the reason). Paths are under
 `booking_system/` unless they start with `tests/`. `B` = `BookingService`: `services/booking.py`
 and the modules it is built from (`common.py`, `noshows.py`, `resource_changes.py`,
-`waitlist.py`, `series.py`); the admin routes are in `web/admin/`.
+`series.py`); the admin routes are in `web/admin/`.
 
 | § | Requirement | Implementation | Tests | Status |
 |---|---|---|---|---|

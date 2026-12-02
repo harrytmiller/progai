@@ -1,7 +1,7 @@
 {% extends "admin/base_admin.html" %}
 {% block admin %}
 <h1>Scheduled checks</h1>
-<p class="muted">Reminders, attendance and completion, the 24-hour device reminder and 48-hour release, return and overdue reminders, the waiting list, data retention and clean-up. They run by themselves (from cron, or at most every few minutes from normal use); this runs the same checks now. Running twice never sends anything twice.</p>
+<p class="muted">Reminders, attendance and completion, the 24-hour device reminder and 48-hour release, return and overdue reminders, data retention and clean-up. They run by themselves (from cron, or at most every few minutes from normal use); this runs the same checks now. Running twice never sends anything twice.</p>
 <form method="post" class="actions">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button type="submit">Run Scheduled Checks Now</button>

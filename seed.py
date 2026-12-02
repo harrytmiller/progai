@@ -57,7 +57,6 @@ from booking_system.repositories import (
     DirectoryRepository,
     ResourceRepository,
     UserRepository,
-    WaitlistRepository,
 )
 from booking_system.services import BookingError, BookingRequest, BookingService
 from booking_system.timeutil import utc_stamp
@@ -394,8 +393,7 @@ def _bookings(conn, service, rng, res, student_ids, keen, start_day, end_day, to
 
 
 def _demo_extras(conn, service, res, staff_id, demo_id, today):
-    """Things the demo should show: a no-show counter, a recurring series,
-    someone on a waiting list."""
+    """Things the demo should show: a no-show counter and a recurring series."""
     def book_somewhere(day, status=None):
         """Book the demo student into the first free study space and hour that day."""
         for rid in (res[0][0], res[2][0], res[3][0], res[16][0]):
@@ -434,12 +432,6 @@ def _demo_extras(conn, service, res, staff_id, demo_id, today):
                               actor_id=staff_id)
     except BookingError:
         pass
-    tomorrow = today + timedelta(days=1)
-    taken = service.bookings.active_on(tomorrow.isoformat(), res[1][0])
-    if taken:                          # the demo student waits for the busiest study room
-        b = taken[0]
-        WaitlistRepository(conn).add(demo_id, res[1][0], tomorrow.isoformat(), b["start_time"],
-                                     b["end_time"], "Individual study", 1)
 
 
 def _phase1_extras(conn, res, staff_id, demo_id, student_ids, today):

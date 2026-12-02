@@ -260,7 +260,7 @@ def test_failed_notification_undoes_a_cancellation(service, conn, data, monkeypa
 
 def test_failed_step_undoes_a_reschedule(service, conn, data, monkeypatch, make_request):
     bid = service.create(data["alice"], make_request(data["room"]))
-    monkeypatch.setattr(BookingService, "_offer_waitlist", boom)
+    monkeypatch.setattr(BookingService, "_notify_moved", boom)
     with pytest.raises(RuntimeError):
         service.reschedule(bid, make_request(data["room"], start="15:00", end="16:00"))
     assert BookingRepository(conn).get(bid)["start_time"] == "10:00"

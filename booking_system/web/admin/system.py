@@ -150,7 +150,6 @@ BOOL_SETTINGS = {
     "registration_enabled": "Allow new accounts to be registered (students and staff)",
     "checkin_required": "Require check-in (no check-in = no-show)",
     "computer_request_auto_release": "Release computer requests still unanswered when they start",
-    "waitlist_enabled": "Waiting list for fully booked times",
     "admin_request_alerts": "Email admins when a request, extension or appeal is waiting",
 }
 

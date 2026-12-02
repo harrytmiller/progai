@@ -16,10 +16,9 @@ run as often as you like: every step only changes rows that still need it.
 2. Reminders: one per booking, and one per event place, `reminder_hours`
    before it starts (only for what is still to come: a missed run never sends
    reminders for the past).
-3. Waiting list: entries whose time has passed expire.
-4. Data retention: people with no bookings or logins for `retention_days`
+3. Data retention: people with no bookings or logins for `retention_days`
    are anonymised; their (anonymous) booking history is kept for statistics.
-5. Clean-up: old login attempts, expired codes, used form tokens and old read
+4. Clean-up: old login attempts, expired codes, used form tokens and old read
    notifications are deleted.
 """
 
@@ -57,7 +56,7 @@ class Housekeeping:
     def run(self):
         now = self.clock()
         today, time_now = now.date().isoformat(), now.strftime("%H:%M")
-        summary = {"no_shows": 0, "completed": 0, "reminders": 0, "waitlist_expired": 0,
+        summary = {"no_shows": 0, "completed": 0, "reminders": 0,
                    "anonymised": 0, "purged": 0}
         bookings = self.service.bookings
         with transaction(self.conn):
@@ -113,8 +112,6 @@ class Housekeeping:
                             dedup_key=f"event_reminder:{a['attendee_id']}:{e['sequence']}",
                             booking_id=e["booking_id"]):
                         summary["reminders"] += 1
-
-            summary["waitlist_expired"] = self.service.waitlist.expire_before(today, time_now)
 
             cutoff = (now.date() - timedelta(days=self.settings.get_int("retention_days", 730)))
             accounts = AccountService(self.conn, self.clock)

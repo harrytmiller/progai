@@ -188,7 +188,7 @@ discarded. The web path submits a bounded Redis operation without checking the a
 waiting for SMTP. Request latency depends on the web host and Redis connection.
 
 The scheduled checks are reminders, attendance and completion, the 24 h collection reminder
-and 48 h release, return and overdue reminders, waiting list, retention and clean-up. They
+and 48 h release, return and overdue reminders, retention and clean-up. They
 run through `services/scheduler.run_scheduled_checks`:
 
 * from ordinary web requests, at most every 5 minutes (needs no setup; fine for a pilot);

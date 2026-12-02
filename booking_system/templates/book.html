@@ -193,32 +193,6 @@
       {% endfor %}
     </p>
     {% endif %}
-    {% if busy and waitlist_enabled %}
-    <section class="card stack" aria-labelledby="wait-h">
-      <h3 id="wait-h">Join the waiting list</h3>
-      {% if current_user %}
-      <p class="muted">If a resource frees up and you're still eligible, we'll let you know.{% if busy|selectattr('category', 'equalto', 'specialist_equipment')|list %} Specialist equipment still needs approval.{% endif %}</p>
-      <form method="post" action="{{ url_for('public.join_waitlist') }}" class="stack">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% for k in ['date', 'start', 'duration', 'attendees'] %}
-        <input type="hidden" name="{{ k }}" value="{{ args.get(k, '') }}">
-        {% endfor %}
-        <fieldset class="results">
-          <legend>Space you'd like</legend>
-          {% for r in busy %}
-          <label class="result"><input type="radio" name="resource_id" value="{{ r.resource_id }}" required data-resource-selection {% if args.get('resource_id') == r.resource_id|string %}checked{% endif %}>
-            <span class="result-name">{{ r.name }}</span><span class="result-meta">{{ kind_label(r) }} · {{ r.location }}</span></label>
-          {% endfor %}
-        </fieldset>
-        <label>Reason for booking
-          <select name="reason" required>{% for reason in reasons %}<option>{{ reason }}</option>{% endfor %}</select></label>
-        <button type="submit" class="secondary">Join the waiting list</button>
-      </form>
-      {% else %}
-      <p class="muted"><a href="{{ url_for('auth.login', next=request.full_path) }}">Log in</a> to join the waiting list for a fully booked space.</p>
-      {% endif %}
-    </section>
-    {% endif %}
   {% endif %}
 </section>
 {% endif %}

@@ -265,8 +265,6 @@ class UserRepository:
                           " ELSE '(removed)' END WHERE booking_id IN"
                           " (SELECT booking_id FROM bookings WHERE user_id = ?)", (user_id,))
         self.conn.execute("DELETE FROM notifications WHERE user_id = ?", (user_id,))
-        self.conn.execute("UPDATE waitlist SET status = 'left' WHERE user_id = ?"
-                          " AND status = 'waiting'", (user_id,))
 
     def delete(self, user_id):
         """Hard delete. The database refuses this if the person has bookings."""
@@ -1204,46 +1202,6 @@ class PasswordResetRepository:
     def delete_expired(self, now_ms):
         return self.conn.execute("DELETE FROM password_reset_tokens WHERE expires_ms <= ?",
                                  (now_ms,)).rowcount
-
-
-class WaitlistRepository:
-    def __init__(self, conn):
-        self.conn = conn
-
-    def add(self, user_id, resource_id, booking_date, start_time, end_time, reason, attendees):
-        return self.conn.execute(
-            "INSERT INTO waitlist (user_id, resource_id, booking_date, start_time, end_time,"
-            " reason, attendees) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (user_id, resource_id, booking_date, start_time, end_time, reason, attendees)
-        ).lastrowid
-
-    def get(self, waitlist_id):
-        return self.conn.execute("SELECT * FROM waitlist WHERE waitlist_id = ?",
-                                 (waitlist_id,)).fetchone()
-
-    def waiting_for(self, resource_id, booking_date):
-        """Waiting entries for that resource and day, first come first served."""
-        return self.conn.execute(
-            "SELECT * FROM waitlist WHERE resource_id = ? AND booking_date = ?"
-            " AND status = 'waiting' ORDER BY created_at, waitlist_id",
-            (resource_id, booking_date)).fetchall()
-
-    def for_user(self, user_id):
-        return self.conn.execute(
-            """SELECT w.*, r.name AS resource_name FROM waitlist w
-               JOIN resources r ON r.resource_id = w.resource_id
-               WHERE w.user_id = ? ORDER BY w.booking_date, w.start_time""",
-            (user_id,)).fetchall()
-
-    def set_status(self, waitlist_id, status, booking_id=None):
-        self.conn.execute("UPDATE waitlist SET status = ?, booking_id = ? WHERE waitlist_id = ?",
-                          (status, booking_id, waitlist_id))
-
-    def expire_before(self, date_text, time_text):
-        return self.conn.execute(
-            "UPDATE waitlist SET status = 'expired' WHERE status = 'waiting'"
-            " AND (booking_date < ? OR (booking_date = ? AND start_time <= ?))",
-            (date_text, date_text, time_text)).rowcount
 
 
 class SeriesRepository:

@@ -1,5 +1,5 @@
 """Public pages: home, booking (with or without an account), check-in, the
-waiting list, and the pages for changing or cancelling a booking."""
+and the pages for changing or cancelling a booking."""
 
 import json
 import secrets
@@ -23,7 +23,7 @@ from flask import (
 from .. import codes
 from ..calendar import has_calendar
 from ..db import CATEGORY_LABELS, Status, transaction
-from ..permissions import bookable_categories, can
+from ..permissions import bookable_categories
 from ..repositories import (
     AppealRepository,
     AttendeeRepository,
@@ -302,7 +302,7 @@ def book():
     role = _booker_role()
     limits = service.limits(policy)
     search = None
-    results, busy, alternatives, errors = [], [], [], []
+    results, alternatives, errors = [], [], []
     args = request.args
     if args.get("explore") == "1":
         return _explore_search(args, role)
@@ -366,10 +366,6 @@ def book():
                 errors.append("You already have a booking that overlaps this time. "
                               "Cancel it below first, or pick another time.")
             if not results and not device_mode:
-                busy = [r for r in service.find_busy(day, start, end, type_id, attendees,
-                                                     accessible, end_date)
-                        if r["category"] in in_view
-                        and _fits(service, r, day, start, end, end_date, role)]
                 for s in starts:
                     e = to_minutes(s) + duration
                     if s == start or e > 24 * 60:
@@ -423,7 +419,7 @@ def book():
         types=types, specs=_specs, usage=usage, request_extra=request_extra,
         collection_days=collection_days, device_limit=service.device_limit(policy),
         durations=_duration_options(settings, policy, category),
-        starts=starts, day=day, search=search, results=results, busy=busy,
+        starts=starts, day=day, search=search, results=results,
         alternatives=alternatives, errors=errors, reasons=BOOKING_REASONS,
         my_bookings=my_bookings, today=current.date(),
         event_places=event_places,
@@ -431,7 +427,6 @@ def book():
         loan_days=settings.get_int("max_loan_days", 7),
         args=args, now=current, departments=DepartmentRepository(g.db).list(),
         guest=session.get("guest_form", {}),
-        waitlist_enabled=settings.get_bool("waitlist_enabled"),
     )
 
 
@@ -633,38 +628,6 @@ def check_in(booking_id):
     try:
         booking_service().check_in(booking_id, actor_id=g.user["user_id"])
         flash("You're checked in. Enjoy your session.", "success")
-    except BookingError as err:
-        flash(str(err), "error")
-    return redirect(url_for("account.account"))
-
-
-# ------------------------------------------------------------ waiting list
-@bp.route("/waitlist", methods=["POST"])
-@login_required
-def join_waitlist():
-    form = request.form
-    if not can(g.user, "join_waitlist"):
-        abort(403)
-    try:
-        req = _request_from(form)
-        _, role = user_policy()
-        booking_service().join_waitlist(g.user["user_id"], req, role)
-        flash("You're on the waiting list. If the space frees up and you're still eligible, "
-              "we'll book it for you and let you know.", "success")
-    except ValidationError as err:
-        flash(str(err), "error")
-    except BookingError as err:
-        for problem in err.problems:
-            flash(problem, "error")
-    return redirect(url_for("account.account"))
-
-
-@bp.route("/waitlist/<int:waitlist_id>/leave", methods=["POST"])
-@login_required
-def leave_waitlist(waitlist_id):
-    try:
-        booking_service().leave_waitlist(waitlist_id, g.user["user_id"])
-        flash("You've left the waiting list.", "success")
     except BookingError as err:
         flash(str(err), "error")
     return redirect(url_for("account.account"))

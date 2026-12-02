@@ -18,7 +18,11 @@
     <img class="atlas-equipment" data-source="{{ url_for('static', filename='atlas/equipment-1440.webp') }}" data-small="{{ url_for('static', filename='atlas/equipment-640.webp') }}" width="1440" height="960" alt="Camera, laptop and audio recorder on the equipment desk." hidden>
     {% for key, name in [('study_room','Reading room'), ('lab_classroom','Teaching studio'), ('physical_device','Equipment desk')] %}
     <span class="room-light light-{{ key }}" aria-hidden="true"></span>
-    <button type="button" class="atlas-pin pin-{{ key }}" data-place="{{ key }}" aria-label="Explore {{ name|lower }}"><span>{{ name }}</span></button>
+    {% if key == 'lab_classroom' and not (current_user and current_user['role'] == 'staff') %}
+    <a class="atlas-pin pin-{{ key }}" data-place="{{ key }}" href="{{ url_for('public.events') }}" aria-label="{{ name }}: see events in this space"><span>{{ name }}</span></a>
+    {% else %}
+    <a class="atlas-pin pin-{{ key }}" data-place="{{ key }}" href="{{ url_for('public.book', category=key) }}" aria-label="{{ name }}: book this space"><span>{{ name }}</span></a>
+    {% endif %}
     {% endfor %}
   </div>
 </section>

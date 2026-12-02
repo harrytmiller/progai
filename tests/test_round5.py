@@ -481,24 +481,11 @@ def test_the_week_ahead_never_seeds_a_weekend_return(tmp_path):
         assert bad == 0, offset
 
 
-# ====================================================== series and waiting list
+# ====================================================== recurring series
 def test_devices_cannot_repeat_as_a_recurring_series(service, data, cams):
     with pytest.raises(BookingError, match="one loan at a time"):
         service.create_series(data["staff"], cams[0], THURSDAY, "10:00", "12:00", 4, 1,
                               "Other", 1, data["staff"])
-
-
-def test_the_waiting_list_is_only_for_what_the_person_could_book(service, data, cams):
-    taken = BookingRequest(data["room"], THURSDAY, "10:00", "11:00", "Individual study")
-    service.create(data["bob"], taken)
-    service.create(data["staff"], BookingRequest(data["lab"], THURSDAY, "10:00", "11:00",
-                                                 "Teaching or workshop"), role="staff")
-    with pytest.raises(BookingError, match="Devices have no waiting list"):
-        service.join_waitlist(data["alice"], loan(cams[0]))
-    with pytest.raises(BookingError, match="booked by staff"):
-        service.join_waitlist(data["alice"], BookingRequest(data["lab"], THURSDAY, "10:00",
-                                                            "11:00", "Individual study"))
-    assert service.join_waitlist(data["alice"], taken)
 
 
 # ====================================================== confirmed rules (29 Nov)

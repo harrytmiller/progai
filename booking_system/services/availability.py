@@ -210,14 +210,3 @@ class AvailabilityService:
         return [r for r in self.resources.list(active_only=True, **filters)
                 if self._open_for(r, booking_date, start_time, end_time)
                 and not self._is_taken(r["resource_id"], booking_date, start_time, end_time)]
-
-    def find_busy(self, booking_date, start_time, end_time, type_id=None, min_capacity=None,
-                  accessible_only=False, end_date=None):
-        """Resources that are open then but already booked (waiting-list candidates)."""
-        self._day_cache = {}
-        return [r for r in self.resources.list(type_id=type_id, active_only=True,
-                                               accessible_only=accessible_only,
-                                               min_capacity=min_capacity)
-                if self._open_for(r, booking_date, start_time, end_time, end_date)
-                and self._is_taken(r["resource_id"], booking_date, start_time, end_time,
-                                   end_date)]

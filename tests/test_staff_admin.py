@@ -27,7 +27,7 @@ def test_permission_matrix():
     assert ROLE_PERMISSIONS["staff"] >= ROLE_PERMISSIONS["student"]
     # admins are staff with admin access on top: they book and wait like any staff
     assert permissions_of(admin) == ROLE_PERMISSIONS["staff"] | ADMIN_ONLY
-    assert can(admin, "book") and can(admin, "join_waitlist")
+    assert can(admin, "book")
     assert not can({"role": "admin"}, "manage_users")    # a stored "admin" role means nothing
 
 

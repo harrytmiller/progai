@@ -23,7 +23,7 @@ from .conftest import PASSWORD, THURSDAY, BrowserLikeClient
 # Values for the URL parameters, so every rule can be turned into a real URL
 PARAMS = {"booking_id": 1, "resource_id": 1, "user_id": 1, "appeal_id": 1, "closure_id": 1,
           "series_id": 1, "slot_id": 1, "extension_id": 1, "attendee_id": 1,
-          "waitlist_id": 1, "kind": "student", "key": "1111111", "dataset": "utilisation",
+          "kind": "student", "key": "1111111", "dataset": "utilisation",
           "token": "x" * 22}
 PUBLIC_POST = {"auth.login", "auth.login_mfa", "auth.register", "auth.register_verify",
                "public.confirm_booking", "public.guest_verify", "public.manage_booking",

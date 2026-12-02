@@ -601,29 +601,6 @@ BEGIN
     WHERE log_id = OLD.mail_id;
 END;
 
--- Waiting list for a resource and time that is already taken
-CREATE TABLE IF NOT EXISTS waitlist (
-    waitlist_id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id         INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    resource_id     INTEGER NOT NULL REFERENCES resources(resource_id) ON DELETE CASCADE,
-    booking_date    TEXT NOT NULL CHECK (date(booking_date) IS booking_date),
-    start_time      TEXT NOT NULL CHECK (start_time GLOB '[0-2][0-9]:[0-5][0-9]'),
-    end_time        TEXT NOT NULL CHECK (end_time GLOB '[0-2][0-9]:[0-5][0-9]'
-                                         AND end_time <= '24:00'),
-    reason          TEXT NOT NULL REFERENCES booking_reasons(name),
-    attendees       INTEGER NOT NULL DEFAULT 1 CHECK (attendees > 0),
-    status          TEXT NOT NULL DEFAULT 'waiting'
-                    CHECK (status IN ('waiting', 'booked', 'expired', 'left')),
-    booking_id      INTEGER REFERENCES bookings(booking_id) ON DELETE SET NULL,
-    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    CHECK (end_time > start_time)
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_waitlist_unique_waiting
-    ON waitlist(user_id, resource_id, booking_date, start_time) WHERE status = 'waiting';
-CREATE INDEX IF NOT EXISTS idx_waitlist_slot ON waitlist(resource_id, booking_date, status);
-CREATE INDEX IF NOT EXISTS idx_waitlist_user ON waitlist(user_id);
-CREATE INDEX IF NOT EXISTS idx_waitlist_booking ON waitlist(booking_id);
-
 -- Login attempts (brute-force protection that works across server processes)
 CREATE TABLE IF NOT EXISTS login_attempts (
     attempt_id      INTEGER PRIMARY KEY AUTOINCREMENT,

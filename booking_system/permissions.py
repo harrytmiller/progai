@@ -4,7 +4,6 @@
 | Permission               | Student | Staff | Admin |
 |--------------------------|:-------:|:-----:|:-----:|
 | book                     |   yes   |  yes  |  yes  |
-| join_waitlist            |   yes   |  yes  |  yes  |
 | view_department_bookings |         |  yes  |  yes  |
 | mark_attendance          |         |  yes  |  yes  |
 | create_recurring         |         |  yes  |  yes  |
@@ -31,7 +30,7 @@ import re
 
 from flask import has_request_context
 
-STUDENT = frozenset({"book", "join_waitlist"})
+STUDENT = frozenset({"book"})
 STAFF = STUDENT | {"view_department_bookings", "mark_attendance", "create_recurring",
                    "view_department_analytics"}
 # What admin access adds on top of a staff account

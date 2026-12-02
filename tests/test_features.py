@@ -1,9 +1,8 @@
-"""Notifications and email, waiting list, recurring bookings, closures,
+"""Notifications and email, recurring bookings, closures,
 per-resource opening hours and duplicate-submit protection."""
 
 from datetime import date
 
-import pytest
 
 from booking_system.db import Status
 from booking_system.repositories import (
@@ -11,9 +10,7 @@ from booking_system.repositories import (
     BookingRepository,
     EmailRepository,
     NotificationRepository,
-    WaitlistRepository,
 )
-from booking_system.services import BookingError
 from booking_system.services.mail import deliver_pending
 
 from .conftest import THURSDAY, latest_email
@@ -104,61 +101,6 @@ def test_smtp_delivery_and_retry(conn, monkeypatch):
                  " strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 hours')")
     assert deliver_pending(conn, config) == 1
     assert FakeSMTP.sent[0]["To"] == "x@uni.ac.uk"
-
-
-# ---------------------------------------------------------------- waiting list
-def test_waitlisted_person_is_booked_when_the_slot_frees_up(client, login, conn, data,
-                                                            service, make_request):
-    bobs = service.create(data["bob"], make_request(data["room"]))
-    login("alice@uni.ac.uk")
-    res = client.post("/waitlist", data={"resource_id": data["room"], "date": THURSDAY.isoformat(),
-                                         "start": "10:00", "duration": "60",
-                                         "reason": "Individual study"}, follow_redirects=True)
-    assert "waiting list" in res.get_data(as_text=True)
-    service.cancel(bobs, actor_id=data["bob"])
-    entry = WaitlistRepository(conn).for_user(data["alice"])[0]
-    assert entry["status"] == "booked"
-    booking = BookingRepository(conn).get(entry["booking_id"])
-    assert booking["user_id"] == data["alice"] and booking["status_id"] == Status.CONFIRMED
-    assert any("waiting for" in n["subject"].lower()
-               for n in NotificationRepository(conn).for_user(data["alice"]))
-
-
-def test_waitlist_skips_people_who_are_no_longer_eligible(conn, data, service, make_request):
-    bobs = service.create(data["bob"], make_request(data["room"]))
-    waitlist = WaitlistRepository(conn)
-    service.join_waitlist(data["alice"], make_request(data["room"]))
-    service.join_waitlist(data["carol"], make_request(data["room"]))
-    service.create(data["alice"], make_request(data["room2"]))    # alice is now busy then
-    service.cancel(bobs, actor_id=data["bob"])
-    assert waitlist.for_user(data["alice"])[0]["status"] == "waiting"
-    assert waitlist.for_user(data["carol"])[0]["status"] == "booked"
-
-
-def test_cannot_join_waitlist_for_a_free_slot_or_twice(conn, data, service, make_request):
-    with pytest.raises(BookingError, match="free"):
-        service.join_waitlist(data["alice"], make_request(data["room"]))
-    service.create(data["bob"], make_request(data["room"]))
-    service.join_waitlist(data["alice"], make_request(data["room"]))
-    with pytest.raises(BookingError, match="already on the waiting list"):
-        service.join_waitlist(data["alice"], make_request(data["room"]))
-
-
-def test_leaving_the_waitlist(client, login, conn, data, service, make_request):
-    service.create(data["bob"], make_request(data["room"]))
-    wid = service.join_waitlist(data["alice"], make_request(data["room"]))
-    login("alice@uni.ac.uk")
-    client.post(f"/waitlist/{wid}/leave")
-    assert WaitlistRepository(conn).get(wid)["status"] == "left"
-
-
-def test_booking_page_offers_the_waitlist_when_nothing_is_free(client, login, data, service,
-                                                               make_request):
-    service.create(data["bob"], make_request(data["gpu"]))
-    login("alice@uni.ac.uk")
-    html = client.get(f"/book?date={THURSDAY}&start=10:00&duration=60&type_id="
-                      f"{data['types']['Specialist equipment']}").get_data(as_text=True)
-    assert "Join the waiting list" in html
 
 
 # ------------------------------------------------------------ recurring series

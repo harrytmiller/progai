@@ -42,7 +42,6 @@ NOTIFICATION_TYPES = {
     "request_rejected": "Request declined, or not decided before it started",
     "request_released": "Computer request released unanswered (if switched on)",
     "series_created": "Recurring series booked",
-    "waitlist_booked": "Booked from the waiting list",
     # staff events
     "event_signup": "Event place confirmed",
     "event_signup_cancelled": "Event place cancelled",

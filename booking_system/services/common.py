@@ -197,7 +197,7 @@ def _at(day, hhmm):
 
 
 def _end_date(b):
-    """A booking row's end date (waitlist rows and old dicts have none)."""
+    """A booking row's end date (old dicts have none)."""
     try:
         return b["end_date"] or b["booking_date"]
     except (KeyError, IndexError):

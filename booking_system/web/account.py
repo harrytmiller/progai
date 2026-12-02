@@ -1,4 +1,4 @@
-"""The signed-in user's account: bookings, check-in, waiting list, notifications,
+"""The signed-in user's account: bookings, check-in, notifications,
 details, password, two-step sign-in and deleting the account."""
 
 from datetime import datetime, timedelta
@@ -27,7 +27,6 @@ from ..repositories import (
     NotificationRepository,
     SettingsRepository,
     UserRepository,
-    WaitlistRepository,
 )
 from ..security import matching_totp_step, new_totp_secret, provisioning_uri
 from ..services import BookingError
@@ -85,8 +84,6 @@ def account():
         event_places=event_places, event_history=event_history,
         departments=DepartmentRepository(g.db).list(), today=today,
         no_shows=service.no_show_status(g.user["user_id"]),
-        waitlist=[w for w in WaitlistRepository(g.db).for_user(g.user["user_id"])
-                  if w["status"] == "waiting"],
         checkin_required=settings.get_bool("checkin_required"))
 
 

@@ -35,7 +35,7 @@ from .timeutil import UTC_FORMAT, institution_tz_name
 log = logging.getLogger("booking.db")
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 class Status:
@@ -122,9 +122,8 @@ DEFAULT_SETTINGS = {
     # on two different days -> booking is suspended this many days (0 = never),
     # upcoming bookings are cancelled and the person can appeal.
     "no_show_ban_days": "14",
-    # notifications, waiting list, retention, security
+    # notifications, retention, security
     "reminder_hours": "24",
-    "waitlist_enabled": "1",
     "retention_days": "730",            # anonymise people inactive this long
     "lockout_threshold": "5",           # failed logins before a temporary lock
     "lockout_minutes": "15",
@@ -591,7 +590,7 @@ RECORD_TIMESTAMPS = {
     "loan_extensions": ("created_at", "reviewed_at"),
     "closures": ("created_at",), "notifications": ("created_at", "read_at"),
     "notification_logs": ("created_at", "attempted_at", "sent_at"),
-    "waitlist": ("created_at",), "login_attempts": ("created_at",),
+    "login_attempts": ("created_at",),
     "verification_codes": ("created_at", "expires_at", "used_at"),
     "form_tokens": ("created_at",), "migration_quarantine": ("created_at",),
 }
@@ -690,8 +689,19 @@ def _backfill_v14(conn):
         " WHERE category = 'specialist_equipment')")
 
 
+def _backfill_v15(conn):
+    """Version 15 removed the waiting list: forget its on/off setting. The old
+    `waitlist` table is dropped by _rebuild (see DROPPED_TABLES)."""
+    conn.execute("DELETE FROM settings WHERE key = 'waitlist_enabled'")
+
+
 BACKFILLS = {4: _backfill_v4, 5: _backfill_v5, 7: _backfill_v7, 9: _backfill_v9,
-             11: _backfill_v11, 12: _backfill_v12, 13: _backfill_v13, 14: _backfill_v14}
+             11: _backfill_v11, 12: _backfill_v12, 13: _backfill_v13, 14: _backfill_v14,
+             15: _backfill_v15}
+
+# Tables a later version removed on purpose. _rebuild drops their old copy
+# instead of keeping it as _old_<name>. Version 15: the waiting list.
+DROPPED_TABLES = frozenset({"waitlist"})
 
 # Checks run before an upgrade commits: each must count 0 rows.
 POST_MIGRATION_CHECKS = {
@@ -806,7 +816,7 @@ def _rebuild(conn):
                                          f"after and {quarantined.get(name, 0)} quarantined")
             carried = set(new_names) | {o for o, _ in RENAMED_TABLES.values()}
             for name in old:
-                if name in carried:
+                if name in carried or name in DROPPED_TABLES:
                     conn.execute(f'DROP TABLE "_old_{name}"')
                 else:
                     log.warning("Table %s is not in the new schema; kept as _old_%s", name, name)

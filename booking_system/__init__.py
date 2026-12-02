@@ -355,7 +355,7 @@ def create_app(config=None):
 
     @app.cli.command("housekeeping")
     def housekeeping_command():
-        """Mark no-shows, send reminders, expire the waiting list, apply data retention."""
+        """Mark no-shows, send reminders, apply data retention."""
         db = connect(app.config["DATABASE"])
         try:
             summary = run_scheduled_checks(db, app.config["CLOCK"], app.config["BASE_URL"],

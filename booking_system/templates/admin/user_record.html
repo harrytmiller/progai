@@ -117,13 +117,6 @@
   </table></div>
 </section>
 
-{% if waitlist %}
-<section aria-labelledby="wl-h">
-  <h2 id="wl-h">Waiting list</h2>
-  <ul>{% for w in waitlist %}<li>{{ w.booking_date|nice_date }} {{ w.start_time }}–{{ w.end_time }}, {{ w.resource_name }}: {{ w.status }}</li>{% endfor %}</ul>
-</section>
-{% endif %}
-
 {% if user.user_id != current_user.user_id and not user.anonymised_at %}
 <details class="danger-zone">
   <summary>Delete or anonymise</summary>

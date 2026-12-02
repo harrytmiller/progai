@@ -90,7 +90,7 @@ form :is(label,fieldset,select),.grid2>*,.stats>*,.form-grid>*,.viz-grid>*,.sear
 .light-study_room {left:52%;top:42%}.light-lab_classroom {left:51%;top:17%}.light-physical_device {left:22%;top:43%}
 [data-view=study_room] .light-study_room,[data-view=lab_classroom] .light-lab_classroom,[data-view=physical_device] .light-physical_device {opacity:1;animation:lights-on .7s ease both}
 @keyframes lights-on {from{opacity:0}to{opacity:1}}
-.atlas-pin {position:absolute;left:calc(var(--pin-x) * 1%);align-items:center;justify-content:flex-start;padding:0;border:0;min-height:44px;width:44px;
+.atlas-pin {display:inline-flex;text-decoration:none;cursor:pointer;position:absolute;left:calc(var(--pin-x) * 1%);align-items:center;justify-content:flex-start;padding:0;border:0;min-height:44px;width:44px;
   color:white;background:transparent!important;z-index:1;transform:none!important}
 .atlas-pin::before {content:"";width:9px;height:9px;border-radius:50%;background:#fff4d6;box-shadow:0 0 9px #6b411c}
 .pin-study_room {--pin-x:73;top:50%}.pin-lab_classroom {--pin-x:72;top:25%}.pin-physical_device {--pin-x:53;top:56%}

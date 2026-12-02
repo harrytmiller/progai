@@ -4,7 +4,7 @@
 <p class="muted">Every change to a booking is recorded here, including deletions, with who made it. "System" means housekeeping (for example a booking recorded as a no-show) or the waiting list.</p>
 <form method="get" class="inline-form">
   <label>Action<select name="action" data-autosubmit><option value="">All</option>
-    {% for a in ['created', 'rescheduled', 'cancelled', 'status_changed', 'checked_in', 'edited', 'deleted', 'waitlist_booked', 'series_created'] %}
+    {% for a in ['created', 'rescheduled', 'cancelled', 'status_changed', 'checked_in', 'edited', 'deleted', 'series_created'] %}
     <option value="{{ a }}" {% if action == a %}selected{% endif %}>{{ a|replace('_', ' ') }}</option>{% endfor %}</select></label>
   <noscript><button class="small">Filter</button></noscript>
 </form>

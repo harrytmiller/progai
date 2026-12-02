@@ -25,7 +25,7 @@ LOCK_MINUTES = 10
 _NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 CHECKS = ["upcoming reminders (bookings and event places)", "attendance and completion",
           "device collection (24 h reminder, 48 h release)", "device return reminders",
-          "computer requests (auto-release if switched on)", "waiting list",
+          "computer requests (auto-release if switched on)",
           "data retention", "clean-up"]
 
 

@@ -5,6 +5,15 @@ the tests that prove it. Every bug was first reproduced by a failing "probe" tes
 probe now has a permanent regression test. Read this before Q&A: for every change you should
 be able to say **what the problem was, why it mattered, and how you know it's fixed**.
 
+## Round 7 (30 November 2026): waiting list removed (schema v15), diagram links
+
+| What | Change | Proof |
+|---|---|---|
+| Waiting list | Removed everywhere: service, routes (`/waitlist`, `/waitlist/<id>/leave`), pages, setting, permission, housekeeping expiry, seed data. Reason: full times are never offered, so there is nothing to wait for | `test_waitlist_removed.py` |
+| Old databases | Version 15 drops the `waitlist` table and the `waitlist_enabled` setting on upgrade (`DROPPED_TABLES`, `_backfill_v15`); other tables the new schema lacks are still kept as `_old_<name>` | `test_old_database_loses_the_waitlist_table_and_setting` |
+| Booking-spam attack | No limit changed. `test_booking_attack.py` hammers the booking form as a student and as a guest: at most 5 upcoming bookings, 2 hours a day, 7 hours a week (hours already used or missed still count; cancelled ones don't), 14 days ahead; a no-show ban cancels every upcoming booking | `test_booking_attack.py` |
+| Home-page diagram | The three pins are links: Reading room and Equipment desk go to the Book page for that category; Teaching studio goes to Book for staff and to Events for students and guests. The "Find your space" chips still change the picture | `test_home_pins_*` |
+
 ## Round 6 (29 November 2026): database review (schema v12)
 
 A review of the database against the two kinds of people (students and staff, each a

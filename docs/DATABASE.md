@@ -1,4 +1,4 @@
-# Database (schema version 14)
+# Database (schema version 15)
 
 SQLite, created and upgraded by `booking_system/db.py` from `booking_system/schema.sql`.
 `PRAGMA user_version` holds the version; an upgrade takes a backup (`bookings.db.bak-vN`),
@@ -95,7 +95,6 @@ rebuilds every table in one transaction, quarantines any row the new rules refus
 | `bookings` | booking_id*, idempotency_key, user_id→users, resource_id→resources, booking_type, booker_role (never empty, the account's role when booked), booked_as_guest (only a guest's), booking_date, end_date, start_time, end_time, status_id→booking_statuses, reason→booking_reasons, attendees, event_capacity, actual_return_at, hold_until, collected_at, released_at, release_reason, cancel_source, sequence, event_title, event_description, request_note, manage_token, series_id→recurring_series, checked_in_at, reminder_sent_at, created_by→users, created_at, updated_at | type: `standard`, `staff_private`, `staff_event`, `device_loan`, `computer_request`. Device loans run up to 7 days; `end_date` 9999-12-31 is an open-ended loan (an approved extension). `request_note`: why a request beyond an allowance is needed - an extra study-room appointment, or a staff member's 4th device (pending until an admin decides) |
 | `event_attendees` | attendee_id*, booking_id→bookings, student_number→institutional_students (NULL after erasure), status, outcome, cancelled_at, created_at, updated_at | one place per student per event; the student's account is found through `student_number`. Cancelled exactly when `cancelled_at` is set; an outcome only on a confirmed place |
 | `loan_extensions` | extension_id*, booking_id→bookings, requested_by→users, kind (`until`/`open_ended`), requested_until, end_condition, reason, previous_until, status (`pending`/`approved`/`rejected`/`withdrawn`), admin_notes, reviewed_by→users, reviewed_at, created_at | requests to keep a device longer; one pending per loan |
-| `waitlist` | waitlist_id*, user_id→users, resource_id→resources, booking_date, start_time, end_time, reason, attendees, status, booking_id→bookings, created_at | |
 
 ### No-shows
 | Table | Columns | Notes |
@@ -116,7 +115,7 @@ rebuilds every table in one transaction, quarantines any row the new rules refus
 
 ## Indexes
 Every foreign key that is searched or joined on has an index (v8 added the missing ones:
-bookings by creator, closures by resource, the waiting list by person and booking, series
+bookings by creator, closures by resource, series
 by person and resource, extensions by loan and requester, no-shows and appeals by record).
 Keys into small lookup tables (departments, statuses, reasons, types) are left unindexed
 on purpose: those tables are a few rows and are never searched from the child side.

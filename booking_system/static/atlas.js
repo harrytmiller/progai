@@ -20,7 +20,6 @@
   }
   function commit(key) {
     radios.find(input => input.value === key).checked = true;
-    pins.forEach(pin => pin.setAttribute('aria-pressed', String(pin.dataset.place === key)));
     action.textContent = key === 'physical_device' ? 'Find a device' : 'Find a room';
     preview(key);
   }
@@ -40,8 +39,7 @@
     });
   }
   for (const pin of pins) {
-    bindPreview(pin, pin.dataset.place);
-    pin.addEventListener('click', () => commit(pin.dataset.place));
+    bindPreview(pin, pin.dataset.place);   // hover or focus previews; a click follows the link
   }
   commit(selected());
   const dateFormat = new Intl.DateTimeFormat('en-GB', {weekday:'short', day:'numeric', month:'short'});

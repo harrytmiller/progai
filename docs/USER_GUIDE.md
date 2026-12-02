@@ -58,9 +58,8 @@ for example 23:00 for 2 hours (ending 01:00): the results heading shows "(next d
   address; enter it to confirm. The confirmation email contains your private link for
   checking in, changing or cancelling. Keep it.
 
-**Nothing free?** You'll see other start times that day. Logged-in users can *Join the
-waiting list*: if the space frees up and you're still eligible, it's booked for you
-automatically and you're notified.
+**Nothing free?** Full times are not offered. You'll see other start times that day, and
+you can change the date or choose another space.
 
 **Check in.** From 15 minutes before to 15 minutes after the start, press *Check in* on
 *My account* (or on your guest link). If you don't, the booking becomes a **no-show**.
@@ -72,14 +71,14 @@ good reason (illness, an accessibility need), contact the Learning Resources tea
 can forgive no-shows or exempt you.
 
 **Change or cancel.** *My account → Reschedule* offers only times that pass every rule.
-*Cancel* frees the space immediately (and may give it to someone on the waiting list).
+*Cancel* frees the space immediately.
 Bookings can't be changed once they've started.
 
 **Limits for students:** up to 14 days ahead, 3 hours per booking, 5 upcoming bookings at
 once, on 30-minute boundaries.
 
-**Notifications.** Confirmations, reminders (24 hours before), changes made by staff,
-waiting-list bookings and no-show warnings appear under *Notifications* and by email.
+**Notifications.** Confirmations, reminders (24 hours before), changes made by staff
+and no-show warnings appear under *Notifications* and by email.
 
 **Your account.** Update your name, department and course; change your password (this
 signs out your other devices); turn on **two-step sign-in** with an authenticator app;
@@ -125,13 +124,13 @@ Anything about their own bookings, requests, appeals or account is done by anoth
   everyone affected in one step.
 - **Users:** search, filter by role (including *admin*), switch an older unlinked account
   between student and staff. Open a person for their **record**:
-  booking statistics, history, waiting list, no-show status (*Forgive past no-shows*,
+  booking statistics, history, no-show status (*Forgive past no-shows*,
   *Exempt*), *Suspend* until a date with a reason, edit details, and
   *Delete / anonymise*.
 - **Analytics:** headline numbers, insights, utilisation, busiest times, weekly trend,
   no-show rates, breakdowns, booking lead time. Filter by period, department and type;
   every chart has a table view and a CSV download.
-- **Settings:** registration, check-in, waiting list, admin two-step sign-in, and every
+- **Settings:** registration, check-in, admin two-step sign-in, and every
   limit and timing (student and staff limits, no-show rule, reminders, data retention,
   login lockout).
 - **Activity:** every change to every booking, who made it and when.
@@ -140,7 +139,7 @@ Anything about their own bookings, requests, appeals or account is done by anoth
 
 ## Housekeeping
 
-The system runs its scheduled jobs (no-shows, completions, reminders, waiting-list expiry,
+The system runs its scheduled jobs (no-shows, completions, reminders,
 data retention, clean-up) by itself at most every 5 minutes while people use it. On a
 server, schedule `flask --app run housekeeping` instead (e.g. every 5 minutes).
 

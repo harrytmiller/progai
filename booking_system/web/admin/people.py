@@ -23,7 +23,6 @@ from ...repositories import (
     DirectoryRepository,
     NoShowRepository,
     UserRepository,
-    WaitlistRepository,
 )
 from ...services import BookingError
 from ...validation import (
@@ -137,7 +136,6 @@ def user_record(user_id):
         record=service.directory_record(user),
         counts=BookingRepository(g.db).status_counts_for_user(user_id),
         no_shows=service.no_show_status(user_id),
-        waitlist=WaitlistRepository(g.db).for_user(user_id),
         departments=DepartmentRepository(g.db).list(), today=_today().isoformat())
 
 

@@ -13,7 +13,6 @@ from booking_system.repositories import (
     BookingRepository,
     UserRepository,
     VerificationCodeRepository,
-    WaitlistRepository,
 )
 from booking_system.services import BookingError
 from booking_system.services.accounts import AccountService
@@ -77,18 +76,6 @@ def test_started_or_finished_bookings_cannot_be_moved(service, conn, data, make_
             service.reschedule(bid, make_request(data["room"], start="14:00", end="15:00"),
                                actor_id=data["alice"])
     assert BookingRepository(conn).get(missed)["booking_date"] == "2026-11-16"
-
-
-def test_erasure_does_not_rebook_the_person_from_their_own_waitlist(conn, data, service,
-                                                                    make_request, clock):
-    mine = service.create(data["alice"], make_request(data["room"], start="10:00", end="11:00"))
-    # a waiting-list entry for 10:30-11:30, which her own booking makes "taken" (joining
-    # now refuses a time the person already has a booking at, so it is added directly)
-    WaitlistRepository(conn).add(data["alice"], data["room"], "2026-11-19", "10:30", "11:30",
-                                 "Individual study", 1)
-    AccountService(conn, clock).anonymise(data["alice"])
-    rows, _ = BookingRepository(conn).search(user_id=data["alice"], status_id=Status.CONFIRMED)
-    assert rows == [] and BookingRepository(conn).get(mine)["status_id"] == Status.CANCELLED
 
 
 def test_finished_cancelled_booking_cannot_be_reinstated(service, conn, data):

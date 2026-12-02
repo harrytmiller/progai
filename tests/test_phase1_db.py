@@ -118,7 +118,7 @@ def test_upgrade_of_the_real_demo_database(tmp_path):
     path = tmp_path / "seeded.db"
     shutil.copy(FIXTURES / "seeded_v3.db", path)
     c = connect(str(path))
-    names = ("users", "bookings", "resources", "waitlist", "closures")
+    names = ("users", "bookings", "resources", "closures")
     before = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in names}
     events = c.execute("SELECT COUNT(*) FROM booking_events").fetchone()[0]
     init_db(c)

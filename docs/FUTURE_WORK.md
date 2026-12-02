@@ -8,7 +8,7 @@ can present.
 | Item | Status |
 |---|---|
 | Email confirmations and reminders | **Done**: outbox + console/SMTP delivery, reminders 24 h before |
-| Waiting lists | **Done**: auto-booking for the first eligible person |
+| Waiting lists | **Removed** in schema v15: full times are not offered, so there is nothing to join. A calendar view that shows full slots would be the natural next step |
 | Automatic no-show release and tracking | **Done**: check-in, housekeeping, restrictions |
 | Data retention job | **Done**: anonymise after `retention_days`; purge security data |
 | Recurring bookings | **Done**: weekly/fortnightly series for staff and admins |

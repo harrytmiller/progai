@@ -1,7 +1,7 @@
 """Business rules for bookings: the one authoritative BookingService.
 
-Every change to a booking - by a student, staff member, guest, admin, the
-waiting list or the housekeeping job - goes through this class, so the rules
+Every change to a booking - by a student, staff member, guest, admin or the
+housekeeping job - goes through this class, so the rules
 are written once. Routes only parse input and show results; repositories only
 run SQL; the database's constraints and triggers are the last line of defence.
 
@@ -43,7 +43,6 @@ from ..repositories import (
     SeriesRepository,
     SettingsRepository,
     UserRepository,
-    WaitlistRepository,
 )
 from ..timeutil import institution_now, local_time_problem, utc_stamp
 from ..validation import (
@@ -86,7 +85,6 @@ from .noshows import NoShowRulesMixin
 from .notifications import Notifier
 from .resource_changes import ResourceChangesMixin
 from .series import SeriesMixin
-from .waitlist import WaitlistMixin
 
 log = logging.getLogger("booking.service")
 
@@ -96,11 +94,10 @@ __all__ = ["DEVICE_TYPES", "OPEN_END_DATE", "RESOURCE_CHANGE_REASON", "SLOT_CATE
            "db_errors_as_booking_errors", "identity", "long_date", "short_slot"]
 
 
-class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, SeriesMixin):
+class BookingService(NoShowRulesMixin, ResourceChangesMixin, SeriesMixin):
     """The one booking service. Its parts live in their own modules (mixins):
     the no-show rule (noshows.py), changes to resources and availability
-    (resource_changes.py), the waiting list (waitlist.py) and recurring series
-    (series.py); device loans are DeviceService (devices.py)."""
+    (resource_changes.py) and recurring series (series.py); device loans are DeviceService (devices.py)."""
 
     def __init__(self, conn, clock=institution_now, base_url=""):
         self.conn = conn
@@ -111,7 +108,6 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
         self.settings = SettingsRepository(conn)
         self.events = EventRepository(conn)
         self.users = UserRepository(conn)
-        self.waitlist = WaitlistRepository(conn)
         self.series = SeriesRepository(conn)
         self.directory = DirectoryRepository(conn)
         self.attendees = AttendeeRepository(conn)
@@ -247,7 +243,7 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
             if resource["category"] == "study_room" and booker_role == "student":
                 problems += self.study_room_problems(user_id, request, exclude_id,
                                                      over_limit_request)
-        else:   # restrictions hold on every path (admin on-behalf, series, waiting list)
+        else:   # restrictions hold on every path (admin on-behalf, series)
             problems += self.restriction_problems(user)
         # Devices at a time. The students' limit is firm: it holds on every path,
         # an admin booking, moving or approving for them included. The staff limit
@@ -550,7 +546,6 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
         if new_status in Status.NON_BLOCKING and old not in Status.NON_BLOCKING:
             if booking["booking_type"] == "staff_event":
                 self._cancel_event_attendees(booking, reason)
-            self._offer_waitlist(booking["resource_id"], booking["booking_date"])
         return self.bookings.get(booking["booking_id"])
 
     # ============================================================ create / change
@@ -728,7 +723,6 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
                 self._notify_request_received(moved)
             else:
                 self._notify_moved(booking, moved, by_team=actor != booking["user_id"])
-            self._offer_waitlist(booking["resource_id"], booking["booking_date"])
             return moved
 
     def _notify_moved(self, booking, moved, by_team):
@@ -935,8 +929,6 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
                 if status_id != booking["status_id"]:
                     self.transition(self.bookings.get(booking_id), status_id, actor_id,
                                      "admin edit", admin=True)
-                if slot_changed:
-                    self._offer_waitlist(booking["resource_id"], booking["booking_date"])
             if details_changed:
                 self.bookings.update(booking_id, reason=request.reason,
                                      attendees=request.attendees)
@@ -955,11 +947,7 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
             self.events.add(booking_id, actor_id, "deleted",
                             f"{booking['resource_name']} {short_slot(booking)} "
                             f"({booking['status']})", status=booking["status_code"])
-            self.conn.execute("UPDATE waitlist SET booking_id = NULL WHERE booking_id = ?",
-                              (booking_id,))
             self.bookings.delete(booking_id)
-            if booking["status_id"] not in Status.NON_BLOCKING:
-                self._offer_waitlist(booking["resource_id"], booking["booking_date"])
         log.info("Booking #%s deleted by user %s", booking_id, actor_id)
 
     # ============================================================ attendance
@@ -1144,11 +1132,6 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
     def find_available_cached(self, booking_date, start_time, end_time, **filters):
         return self.available.find_available_cached(booking_date, start_time, end_time,
                                                     **filters)
-
-    def find_busy(self, booking_date, start_time, end_time, type_id=None, min_capacity=None,
-                  accessible_only=False, end_date=None):
-        return self.available.find_busy(booking_date, start_time, end_time, type_id,
-                                        min_capacity, accessible_only, end_date)
 
     def request_for(self, booking):
         return BookingRequest(booking["resource_id"], booking["booking_date"],
