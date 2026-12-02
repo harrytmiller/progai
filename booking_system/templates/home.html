@@ -1,72 +1,54 @@
 {% extends "base.html" %}
 {% block main_class %}page home{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='atlas.js') }}" defer></script>{% endblock %}
 {% block content %}
-{#- Deal (taste skill): kind software · palette white-link-blue ("sheet and biro": a white
-    page and a biro-blue accent, the materials of studying) · type Outfit + DM Mono (the
-    dealt Schibsted pairing is not available offline; Outfit was the second deal) · buttons
-    arrow · mark stack · footer dark · rhythm space. The hero picture is the product itself
-    as live HTML, filled from a real search. Every number on this page is read live. -#}
-<section class="hero" aria-labelledby="hero-h" data-enter>
-  <div class="wrap">
-    <div>
-      <h1 id="hero-h"><span class="line"><span>Book campus</span></span><span class="line"><span>learning spaces</span></span><span class="line"><span>in one place</span></span></h1>
-      <p class="lead" data-enter>The university's portal for labs and classrooms, study rooms and loanable devices. Students, staff and verified guests see what is free, book it under their university identity and manage it in one place.</p>
-      <div class="hero-actions" data-enter="2">
-        {% if current_user %}
-        <a class="button" href="{{ url_for('public.book') }}">Book a space</a>
-        <a class="button secondary" href="{{ url_for('account.account') }}">My bookings</a>
-        {% if is_admin(current_user) %}<a class="button secondary" href="{{ url_for('admin.dashboard') }}">Admin</a>{% endif %}
-        {% else %}
-        <a class="button" href="{{ url_for('auth.login') }}">Log in</a>
-        {% if registration_open() %}<a class="button secondary" href="{{ url_for('auth.register') }}">Register</a>{% endif %}
-        <a class="button secondary" href="{{ url_for('public.book') }}">Book as a guest</a>
-        {% endif %}
-      </div>
-      <dl class="hero-facts" data-enter="3">
-        <div><dt>Resources</dt><dd>{{ resource_count }}</dd></div>
-        <div><dt>Open today</dt><dd class="num">{% if today_hours %}{{ today_hours[0] }}–{{ today_hours[1] }}{% else %}Closed{% endif %}</dd></div>
-        <div><dt>Book ahead</dt><dd>{{ limits.max_days }} days</dd></div>
-      </dl>
-    </div>
-
-    <figure class="app-frame" role="img" aria-label="The booking page: a search for {{ sample_day.strftime('%A') }} at 10:00 for two people, listing free spaces">
-      <div class="app-frame__bar"><i></i><i></i><i></i><span>/book</span></div>
-      <div class="app-frame__body" aria-hidden="true">
-        <div class="mock-search">
-          <div class="mock-field"><small>Date</small><b>{{ sample_day.strftime('%a') }} {{ sample_day.day }} {{ sample_day.strftime('%b') }}</b></div>
-          <div class="mock-field"><small>Start</small><b class="num">10:00</b></div>
-          <div class="mock-field"><small>Duration</small><b>1h</b></div>
-          <div class="mock-field"><small>People</small><b>2</b></div>
-        </div>
-        <div class="mock-list">
-          {% for r in sample %}
-          <div class="mock-row{% if loop.first %} is-picked{% endif %}">
-            <span class="mock-radio"></span>
-            <span><b>{{ r.name }}</b><small>{{ kind_label(r) }} · {{ r.location }}</small></span>
-            <em>up to {{ r.capacity }}</em>
-          </div>
-          {% else %}
-          <div class="mock-row"><span class="mock-radio"></span><span><b>Nothing free then</b><small>Other start times and the waiting list appear here</small></span><em></em></div>
-          {% endfor %}
-        </div>
-        <div class="mock-foot"><span>{{ sample|length }} shown · free 10:00–11:00</span><span class="mock-btn">Confirm booking</span></div>
-      </div>
-    </figure>
+<section class="atlas-hero" aria-labelledby="hero-h" data-atlas data-view="{{ initial_category }}">
+  <div class="atlas-intro">
+    <h1 id="hero-h">Find your<br>space.</h1>
+    <p>Book rooms and equipment across campus.</p>
+    <fieldset class="atlas-categories">
+      <legend class="sr">Explore a resource category</legend>
+      {% for key, name in [('study_room','Study rooms'), ('lab_classroom','Labs and classrooms'), ('physical_device','Physical devices')] %}
+      <label><input type="radio" name="category" form="atlas-search" value="{{ key }}" {% if key == initial_category %}checked{% endif %}><span>{{ name }}</span></label>
+      {% endfor %}
+    </fieldset>
   </div>
+  <div class="atlas-model" aria-label="Illustrated campus spaces">
+    <img class="atlas-library" src="{{ url_for('static', filename='atlas/library-1440.webp') }}" srcset="{{ url_for('static', filename='atlas/library-640.webp') }} 640w, {{ url_for('static', filename='atlas/library-1440.webp') }} 1440w" sizes="(max-width: 720px) 95vw, 66vw" width="1440" height="960" alt="Three-storey library model with a winding walnut staircase and amber reading lamps." fetchpriority="high">
+    <img class="atlas-equipment" data-source="{{ url_for('static', filename='atlas/equipment-1440.webp') }}" data-small="{{ url_for('static', filename='atlas/equipment-640.webp') }}" width="1440" height="960" alt="Camera, laptop and audio recorder on the equipment desk." hidden>
+    {% for key, name in [('study_room','Reading room'), ('lab_classroom','Teaching studio'), ('physical_device','Equipment desk')] %}
+    <span class="room-light light-{{ key }}" aria-hidden="true"></span>
+    <button type="button" class="atlas-pin pin-{{ key }}" data-place="{{ key }}" aria-label="Explore {{ name|lower }}"><span>{{ name }}</span></button>
+    {% endfor %}
+  </div>
+</section>
+<section class="atlas-band" aria-labelledby="availability-title">
+  <h2 id="availability-title">Check availability</h2>
+  <form method="get" action="{{ url_for('public.book') }}" id="atlas-search">
+    <input type="hidden" name="explore" value="1">
+    <label>Date<input type="date" name="date" required value="{{ sample_day.isoformat() }}" min="{{ campus_today.isoformat() }}"></label>
+    <label>From<input type="time" name="start" required value="10:00"></label>
+    <label>Until<input type="time" name="until" required value="12:00"></label>
+    <button type="submit"><span data-find-label>Find a room</span><span aria-hidden="true">⟶</span></button>
+  </form>
+  <nav class="atlas-shortcuts" aria-label="Booking options">
+    <a href="{{ url_for('public.events') }}">Explore events</a>{% if current_user %}<a href="{{ url_for('account.account') }}">My bookings</a>{% if is_admin(current_user) %}<a class="button secondary" href="{{ url_for('admin.dashboard') }}">Admin</a>{% endif %}{% else %}<a href="{{ url_for('public.book') }}">Book as a guest</a>{% endif %}
+    {% if not current_user and registration_open() %}<a href="{{ url_for('auth.register') }}">Register</a>{% endif %}
+  </nav>
 </section>
 
 <section class="home-section" aria-labelledby="avail-h">
   <div class="wrap">
-    <h2 id="avail-h">What is free. <span class="muted">Read from the live timetable.</span></h2>
+    <h2 id="avail-h">Campus availability</h2>
     <p class="muted">The Learning Resources team runs {{ resource_count }} resources in {{ type_count }} types. <strong>Free now</strong> means open and not booked or out on loan for the current {{ slot }}-minute slot{% if not open_now %} (everything is closed right now){% endif %}; <strong>free {{ later_label }}</strong> is for booking ahead.</p>
-    <table class="data">
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
       <thead><tr><th>Category</th><th>Resources</th><th>Free now</th><th>Free {{ later_label }}</th><th>Who books</th></tr></thead>
       <tbody>
       {% for c in availability %}
       <tr><th scope="row">{{ c.label }}</th><td>{{ c.total }}</td><td>{{ c.now }}</td><td>{{ c.later }}</td><td>{{ c.who }}</td></tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
   </div>
 </section>
 
@@ -77,7 +59,7 @@
       <li class="step"><span class="step-n">01</span><h3>Verify who you are</h3><p>Log in, register with your student number or staff ID and university email, or book as a guest with the same details and a code we email you. Everything is checked against the university record.</p></li>
       <li class="step"><span class="step-n">02</span><h3>Pick an eligible resource</h3><p>You only see what your role may book: study rooms for students, labs and classrooms for staff, devices for both.</p></li>
       <li class="step"><span class="step-n">03</span><h3>Choose a free period</h3><p>Pick the date, start, length and group size. Only times that are free for the whole period are offered: rooms in their set slots ({{ room_hours[0] }}–{{ room_hours[1] }}), devices collected and returned {{ desk_hours[0] }}–{{ desk_hours[1] }}.</p></li>
-      <li class="step"><span class="step-n">04</span><h3>Confirm, or request</h3><p>Most bookings are confirmed at once. A computer is a request: the team approves or declines it, and it is held for you meanwhile.</p></li>
+      <li class="step"><span class="step-n">04</span><h3>Confirm, or request</h3><p>Most bookings are confirmed at once. Computers and specialist equipment need approval: the team approves or declines it, and it is held for you meanwhile.</p></li>
       <li class="step"><span class="step-n">05</span><h3>Manage it</h3><p>Check in when you arrive, add it to your calendar, move or cancel it before it starts. Guests use the private link in their email.</p></li>
     </ol>
   </div>
@@ -91,7 +73,7 @@
       <div class="panel"><h3>Staff</h3><p>Labs and classrooms, privately or as an event students can sign up to (you set the places and record who came), and physical devices. Up to {{ staff_limits.max_days }} days ahead.</p></div>
       <div class="panel"><h3>Verified guests</h3><p>Students and staff without an account book the same things as with one, after confirming a code sent to their university email. Register later and the bookings move into the account.</p></div>
     </div>
-    <p class="muted small-text">Administrators manage the system and book on someone's behalf with their university ID; they don't book for themselves. Nobody can hold two overlapping room bookings or event places.</p>
+    <p class="muted small-text">Administrators manage the system and book on someone's behalf with their university ID; they can also book eligible resources under staff limits. Nobody can hold two overlapping room bookings or event places.</p>
   </div>
 </section>
 
@@ -111,19 +93,13 @@
 
 <section class="home-section" aria-labelledby="noshow-h" id="no-shows">
   <div class="wrap">
-    <div class="split">
+    <div class="reading-copy">
       <div>
         <h2 id="noshow-h">No-shows and appeals</h2>
         <p>A no-show is a booking you didn't check in to (or cancel), an event place you didn't attend, or a device you didn't collect. Each counts once, on your university record, whether you booked with an account or as a guest.</p>
         <p>Your first no-show (or several on the same day) gets a warning email.{% if ban_days %} No-shows on <strong>two different days</strong> suspend booking for {{ ban_days }} days, and your upcoming bookings and event places are cancelled.{% else %} No-shows don't suspend booking at the moment.{% endif %} If you had a good reason, appeal from your account page: an administrator reviews it, and if it is approved your no-shows stop counting and the suspension is lifted straight away. A no-show corrected by staff stops counting straight away.</p>
       </div>
-      <div class="split-visual" role="img" aria-label="How it looks on the account page: a no-show counter">
-        <div class="frag-panel">
-          <span class="frag-label">Attendance</span>
-          <p><b>1 no-show</b> counted - warning sent.</p>
-        </div>
-        <p class="flash flash-success">Booked Library Study Room 2 on {{ sample_day.strftime('%a') }} {{ sample_day.day }} {{ sample_day.strftime('%b') }} 10:00–11:00. Please check in when you arrive.</p>
-      </div>
+
     </div>
   </div>
 </section>

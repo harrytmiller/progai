@@ -15,31 +15,136 @@
       toggle.setAttribute('aria-label', open ? 'Close menu' : 'Menu');
     };
     toggle.addEventListener('click', function () { setOpen(!bar.classList.contains('is-open')); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { setOpen(false); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && bar.classList.contains('is-open')) { setOpen(false); toggle.focus(); } });
     bar.addEventListener('click', function (e) { if (e.target.closest('nav a')) { setOpen(false); } });
   }
+
+  const drawerBreakpoint = window.matchMedia('(max-width: 860px)');
+  const responsivePanels = document.querySelectorAll('.workspace-menu, .filter-panel');
+  function sizePanels() {
+    responsivePanels.forEach(panel => { panel.open = !drawerBreakpoint.matches; });
+  }
+  sizePanels();
+  drawerBreakpoint.addEventListener('change', sizePanels);
+
+  const dialog = document.querySelector('.confirm-dialog');
+  let pendingAction = null;
+  if (dialog) dialog.addEventListener('close', () => {
+    const pending = pendingAction;
+    pendingAction = null;
+    if (dialog.returnValue === 'confirm' && pending) {
+      pending.form.dataset.confirmed = '1';
+      pending.form.requestSubmit(pending.submitter || undefined);
+    }
+  });
 
   document.addEventListener('submit', function (event) {
     var form = event.target;
     var message = form.getAttribute('data-confirm');
-    if (message && !window.confirm(message)) {
-      event.preventDefault();
-      return;
+    if (message && !form.dataset.confirmed) {
+      if (dialog && typeof dialog.showModal === 'function') {
+        event.preventDefault();
+        pendingAction = {form, submitter:event.submitter};
+        dialog.querySelector('[data-confirm-message]').textContent = message;
+        dialog.returnValue = 'cancel';
+        dialog.showModal();
+        return;
+      }
+      if (!window.confirm(message)) { event.preventDefault(); return; }
     }
+    delete form.dataset.confirmed;
     // Stop double submissions: disable the buttons once the form is sent.
     if ((form.method || '').toLowerCase() === 'post') {
       if (form.dataset.submitted === '1') { event.preventDefault(); return; }
       form.dataset.submitted = '1';
+      form.setAttribute('aria-busy', 'true');
       Array.prototype.forEach.call(form.querySelectorAll('button[type=submit], button:not([type])'),
         function (button) {
-          button.disabled = true;
+          // A named submitter carries the selected decision in the POST.
+          if (button.disabled) return;
+          button.dataset.beforeSubmit = button.textContent;
+          if (!button.name) button.disabled = true;
           if (button.dataset.busyText) { button.textContent = button.dataset.busyText; }
         });
     }
   });
 
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    document.querySelectorAll('form[data-submitted]').forEach(form => {
+      delete form.dataset.submitted;
+      form.removeAttribute('aria-busy');
+      form.querySelectorAll('[data-before-submit]').forEach(button => {
+        button.disabled = false;
+        button.textContent = button.dataset.beforeSubmit;
+        delete button.dataset.beforeSubmit;
+      });
+    });
+  });
+
+  // Restore a filter's position after its normal server-rendered GET.
+  const searchForm = document.getElementById('search');
+  const viewKey = 'campus-atlas-search-view';
+  function rememberFilter(control) {
+    try {
+      sessionStorage.setItem(viewKey, JSON.stringify({y:window.scrollY, name:control?.name || '', path:location.pathname}));
+    } catch { /* Storage can be disabled. */ }
+  }
+  if (searchForm) searchForm.addEventListener('submit', event => rememberFilter(event.submitter));
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(viewKey) || 'null');
+    sessionStorage.removeItem(viewKey);
+    if (location.hash === '#results-h') {
+      const heading = document.getElementById('results-h');
+      if (heading) heading.focus();
+    } else if (saved && searchForm && location.pathname === saved.path) {
+      const target = searchForm.elements.namedItem(saved.name) || searchForm.querySelector('button[type=submit]');
+      target?.focus({preventScroll:true});
+      requestAnimationFrame(() => window.scrollTo(0, saved.y));
+    }
+  } catch { /* Native navigation remains available. */ }
+
+  var bookingForm = document.querySelector('[data-booking-form]');
+  var syncBookingForm = function () {
+    if (!bookingForm) return;
+    var selected = bookingForm.querySelector('[data-resource-selection]:checked');
+    var submit = bookingForm.querySelector('[data-booking-submit]');
+    const drawer = bookingForm.querySelector('[data-booking-drawer]');
+    if (drawer) {
+      drawer.hidden = !selected;
+      const name = selected?.closest('label').querySelector('.result-name');
+      drawer.querySelector('[data-chosen-name]').textContent = name ? ' · ' + name.textContent : '';
+    }
+    var awaitingApproval = selected && selected.hasAttribute('data-approval');
+    submit.textContent = awaitingApproval ? 'Request approval' : 'Confirm booking';
+    submit.dataset.busyText = awaitingApproval ? 'Sending…' : 'Booking…';
+    var kind = bookingForm.querySelector('[data-booking-kind]');
+    if (!kind) return;
+    var isLab = selected && selected.dataset.category === 'lab_classroom';
+    kind.hidden = !isLab;
+    kind.disabled = !isLab;
+    if (!isLab) kind.querySelector('input[name=booking_type][value=""]').checked = true;
+    kind.querySelector('[data-event-fields]').hidden =
+      !isLab || !kind.querySelector('input[value=staff_event]').checked;
+  };
+  syncBookingForm();
+
   document.addEventListener('change', function (event) {
     var el = event.target;
+    if (el.matches('[data-resource-selection]')) {
+      var url = new URL(window.location.href);
+      url.searchParams.set('resource_id', el.value);
+      history.replaceState(history.state, '', url);
+      var choice = document.querySelector('#search input[name=resource_id]');
+      if (choice) choice.value = el.value;
+      document.querySelectorAll('[data-booking-categories] a').forEach(function (link) {
+        var target = new URL(link.href);
+        target.searchParams.set('resource_id', el.value);
+        link.href = target.href;
+      });
+      syncBookingForm();
+    }
+    if (el.name === 'booking_type') syncBookingForm();
     // Registration: the ID field is a student number or a staff ID, by role
     if (el.hasAttribute && el.hasAttribute('data-id-label') && el.form) {
       var text = el.form.querySelector('[data-id-label-text]');
@@ -51,6 +156,7 @@
     // Booking search: opening hours differ by day, so reload the start times.
     if (el.id === 'date' && el.form && el.form.id === 'search') {
       var params = new URLSearchParams(new FormData(el.form));
+      rememberFilter(el);
       params.delete('start');
       window.location = '?' + params.toString();
     }

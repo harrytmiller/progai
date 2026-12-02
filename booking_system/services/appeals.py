@@ -18,7 +18,7 @@ import logging
 
 from .. import codes
 from ..db import transaction
-from ..permissions import is_admin
+from ..permissions import can
 from ..repositories import (
     AppealRepository,
     AuditRepository,
@@ -66,7 +66,7 @@ class AppealService:
 
     def _require_admin(self, actor_id):
         actor = self.users.get(actor_id) if actor_id else None
-        if not is_admin(actor):
+        if not can(actor, "manage_bookings"):
             raise BookingError("Only an admin can do that.", codes.PERMISSION_DENIED)
 
     # ------------------------------------------------------------- appeals

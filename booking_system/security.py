@@ -1,5 +1,5 @@
 """Security helpers: time-based one-time passwords (MFA), one-time email codes
-and login throttling. Standard library only.
+login throttling, and protection for queued credentials.
 
 TOTP (RFC 6238) is what authenticator apps (Microsoft/Google Authenticator,
 1Password...) use: both sides share a secret and compute
@@ -14,6 +14,8 @@ import struct
 import time
 from datetime import timedelta
 from urllib.parse import quote
+
+from cryptography.fernet import Fernet
 
 from .timeutil import local_to_utc, parse_utc, utc_stamp
 
@@ -39,14 +41,34 @@ def totp(secret, for_time=None, step=TOTP_STEP, digits=TOTP_DIGITS):
     return str(value % (10 ** digits)).zfill(digits)
 
 
-def verify_totp(secret, code, for_time=None, drift_steps=1):
-    """True if the code matches the current step or one step either side."""
+def matching_totp_step(secret, code, for_time=None, drift_steps=1):
+    """Return the matching counter so the caller can atomically consume it."""
     code = (code or "").strip().replace(" ", "")
-    if not secret or not code.isdigit() or len(code) != TOTP_DIGITS:
-        return False
-    now = time.time() if for_time is None else for_time
-    return any(hmac.compare_digest(totp(secret, now + d * TOTP_STEP), code)
-               for d in range(-drift_steps, drift_steps + 1))
+    if not secret or len(code) != TOTP_DIGITS or not code.isascii() or not code.isdigit():
+        return None
+    step = int((time.time() if for_time is None else for_time) // TOTP_STEP)
+    for counter in range(step + drift_steps, max(-1, step - drift_steps - 1), -1):
+        if hmac.compare_digest(totp(secret, counter * TOTP_STEP), code):
+            return counter
+    return None
+
+
+def verify_totp(secret, code, for_time=None, drift_steps=1):
+    return matching_totp_step(secret, code, for_time, drift_steps) is not None
+
+
+def epoch_ms():
+    return time.time_ns() // 1_000_000
+
+
+def secret_digest(secret_key, purpose, value):
+    key = secret_key.encode() if isinstance(secret_key, str) else secret_key
+    return hmac.digest(key, f"{purpose}\0{value}".encode(), "sha256").hex()
+
+
+def outbox_cipher(secret_key):
+    key = bytes.fromhex(secret_digest(secret_key, "outbox-encryption", "v1"))
+    return Fernet(base64.urlsafe_b64encode(key))
 
 
 def provisioning_uri(secret, email, issuer="Campus Resource Booking"):

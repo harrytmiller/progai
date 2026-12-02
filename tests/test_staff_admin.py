@@ -81,6 +81,18 @@ def test_staff_mark_attendance_only_for_their_department(client, login, conn, da
                        data={"attended": "0"}).status_code == 403
 
 
+def test_admin_without_mfa_cannot_use_elevated_staff_permissions(client, login, conn, data):
+    client.enroll_admin = False
+    repo = BookingRepository(conn)
+    booking = repo.create(data["alice"], data["room"], TODAY.isoformat(), "08:00", "08:30", "Other")
+    login("admin@uni.ac.uk")
+    page = client.get("/staff/").get_data(as_text=True)
+    assert "Alice Student" not in page
+    assert client.post(f"/staff/bookings/{booking}/attendance",
+                       data={"attended": "0"}).status_code == 403
+    assert repo.get(booking)["status_id"] == Status.CONFIRMED
+
+
 def test_staff_analytics_cover_only_their_department(client, login, conn, data, wmg_lab):
     BookingRepository(conn).create(data["bob"], wmg_lab, "2026-11-10", "10:00", "11:00", "Other",
                                    status_id=Status.COMPLETED)

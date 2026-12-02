@@ -12,7 +12,9 @@ os.environ.setdefault("ARGON2_TIME_COST", "1")
 os.environ.setdefault("ARGON2_MEMORY_KIB", "1024")
 os.environ.setdefault("ARGON2_PARALLELISM", "1")
 import secrets
+from contextlib import closing
 from datetime import date, datetime, timedelta
+from urllib.parse import urlsplit
 
 import pytest
 from flask.testing import FlaskClient
@@ -20,7 +22,7 @@ from werkzeug.security import generate_password_hash
 
 from booking_system import create_app
 from booking_system.db import connect, init_db, transaction
-from booking_system.permissions import configure_admins
+from booking_system.permissions import configure_admins, is_admin
 from booking_system.repositories import (
     AvailabilityRepository,
     DepartmentRepository,
@@ -28,7 +30,9 @@ from booking_system.repositories import (
     ResourceRepository,
     UserRepository,
 )
+from booking_system.security import TOTP_STEP, outbox_cipher, totp
 from booking_system.services import BookingRequest, BookingService
+from booking_system.timeutil import local_to_utc
 
 os.environ["BOOKING_LOG"] = ""          # tests log to the console only, not logs/app.log
 
@@ -201,22 +205,70 @@ def make_request():
 
 
 class BrowserLikeClient(FlaskClient):
-    """Every rendered form carries a fresh one-time form_token, so POSTs from
-    this client do too unless the test sets one (or sets it to "" to test
-    that a missing key is refused)."""
+    """Submit form tokens and follow sign-in challenges for feature tests."""
 
-    def open(self, *args, **kwargs):
+    def __init__(self, *args, complete_mfa=True, enroll_admin=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.complete_mfa = complete_mfa
+        self.enroll_admin = enroll_admin
+
+    def open(self, *args, follow_redirects=False, **kwargs):
         data = kwargs.get("data")
-        if (kwargs.get("method", "GET").upper() == "POST" and isinstance(data, dict)
-                and "form_token" not in data):
+        post = kwargs.get("method", "GET").upper() == "POST"
+        if post and isinstance(data, dict) and "form_token" not in data:
             kwargs["data"] = {**data, "form_token": secrets.token_urlsafe(16)}
-        return super().open(*args, **kwargs)
+        if (not self.complete_mfa or not post or not args or not isinstance(args[0], str)
+                or urlsplit(args[0]).path != "/login" or not isinstance(data, dict)):
+            return super().open(*args, follow_redirects=follow_redirects, **kwargs)
+        response = super().open(*args, **kwargs)
+        if response.location == "/login/mfa":
+            response = self._finish_login(response, data["password"])
+        if follow_redirects and response.location:
+            return self.get(response.location, follow_redirects=True)
+        return response
+
+    def _finish_login(self, response, password):
+        with self.session_transaction() as session:
+            challenge = session["pending_mfa"]
+        with closing(connect(self.application.config["DATABASE"])) as conn:
+            user = UserRepository(conn).get(challenge["user_id"])
+            if challenge["authenticator"]:
+                if not is_admin(user):
+                    return response  # authenticator-specific tests supply the code themselves
+                moment = max(self._authenticator_time(), (user["mfa_last_step"] + 1) * TOTP_STEP)
+                code = totp(user["mfa_secret"], for_time=moment)
+            else:
+                code = login_code(conn, user["email"], self.application.secret_key)
+                if code is None:
+                    return response
+        response = self._post_auth_form("/login/mfa", {"code": code}, "/login/mfa")
+        if self.enroll_admin and response.location == "/account/mfa":
+            response = self.set_up_authenticator(user["user_id"], password)
+        return response
+
+    def _authenticator_time(self):
+        config = self.application.config
+        return local_to_utc(config["CLOCK"](), config["INSTITUTION_TZ"]).timestamp()
+
+    def _post_auth_form(self, path, data, form_page):
+        if self.application.config["CSRF_ENABLED"]:
+            page = self.get(form_page).get_data(as_text=True)
+            data["csrf_token"] = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+        return self.post(path, data=data)
+
+    def set_up_authenticator(self, user_id, password):
+        self._post_auth_form("/account/mfa/start", {"password": password}, "/account/mfa")
+        with closing(connect(self.application.config["DATABASE"])) as conn:
+            secret = UserRepository(conn).get(user_id)["mfa_secret"]
+        code = totp(secret, for_time=self._authenticator_time() - TOTP_STEP)
+        return self._post_auth_form("/account/mfa/confirm", {"code": code}, "/account/mfa")
 
 
 @pytest.fixture
 def app(db_path, conn, data, clock):
     application = create_app({"DATABASE": db_path, "TESTING": True, "CSRF_ENABLED": False,
                               "CLOCK": clock, "SECRET_KEY": "test",
+                              "DELIVER_EMAIL_AFTER_REQUEST": False,
                               "HOUSEKEEPING_ON_REQUEST": False, "TEST_CONN": conn})
     application.test_client_class = BrowserLikeClient
     return application
@@ -237,6 +289,15 @@ def login(client):
 def latest_email(conn, to_address):
     return conn.execute("SELECT * FROM notification_logs WHERE recipient_email = ? ORDER BY log_id DESC"
                         " LIMIT 1", (to_address,)).fetchone()
+
+
+def login_code(conn, email, secret_key):
+    row = conn.execute("SELECT body FROM notification_logs WHERE recipient_email = ?"
+                       " AND notification_type = 'login_code' ORDER BY log_id DESC",
+                       (email,)).fetchone()
+    if row:
+        body = outbox_cipher(secret_key).decrypt(row["body"].encode())
+        return re.search(rb"Your code is: ([0-9]{6})", body).group(1).decode()
 
 
 def code_from_email(conn, to_address):

@@ -27,7 +27,6 @@ from booking_system.repositories import (
     BookingRepository,
     DirectoryRepository,
     ResourceRepository,
-    SettingsRepository,
     UserRepository,
 )
 from booking_system.services import BookingError, BookingRequest
@@ -60,8 +59,8 @@ def second_admin(conn, data):
     return user_id
 
 
-def admin_client(app, email="admin@uni.ac.uk"):
-    client = app.test_client()
+def admin_client(app, email="admin@uni.ac.uk", **kwargs):
+    client = app.test_client(**kwargs)
     client.post("/login", data={"email": email, "password": PASSWORD})
     return client
 
@@ -201,6 +200,8 @@ def test_a_listed_member_of_staff_who_registers_is_an_admin_and_a_student_is_not
                                        "email": email, "password": STRONG,
                                        "confirm_password": STRONG, "privacy": "1"})
         client.post("/register/verify", data={"code": code_from_email(conn, email)})
+        if role == "staff":
+            client.set_up_authenticator(UserRepository(conn).get_by_email(email)["user_id"], STRONG)
         assert client.get("/admin/").status_code == expected, email
     assert UserRepository(conn).get_by_email("dana@uni.ac.uk")["role"] == "staff"
 
@@ -220,9 +221,8 @@ def test_admins_are_shown_as_admins_in_the_user_list(app, data):
     assert "Sam Staff" not in page and "Alice Student" not in page
 
 
-def test_two_step_sign_in_for_admins_applies_to_the_admin_pages_only(app, conn, data):
-    SettingsRepository(conn).set("require_admin_mfa", True)
-    admin = admin_client(app)
+def test_admin_tools_require_an_authenticator_after_email_verification(app):
+    admin = admin_client(app, enroll_admin=False)
     assert "/account/mfa" in admin.get("/admin/").headers["Location"]
     assert admin.get("/staff/").status_code == 200
 

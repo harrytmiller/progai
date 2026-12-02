@@ -130,6 +130,7 @@ Set them in the environment or in `.env` (see section 1 and `.env.example`).
 | `MAIL_BACKEND` | `console` (logs emails) | **`smtp`** |
 | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | the provider's host, e.g. port 587 or 465 |
 | `SMTP_SECURE` | `none` | `starttls` (587) or `ssl` (465). `SMTP_STARTTLS=1` still means starttls |
+| `RESET_REDIS_URL` | unset | URL for the password recovery queue and limits. Use a dedicated Redis 6.2+ database. |
 | `SMTP_USER` / `SMTP_PASSWORD` | unset | from a secret store, never committed |
 | `SMTP_FROM` (or `MAIL_SENDER`) | `bookings@uni.example` | the university's sending address |
 | `SESSION_COOKIE_SECURE` | off | `1` (HTTPS only) |
@@ -150,22 +151,23 @@ Other settings live in the database, under **Admin › Settings**: limits, check
 ## 4. Email (SMTP)
 
 Emails are written to `notification_logs` in the same transaction as the change that caused
-them (the outbox). They are delivered after the commit, by the request that made them and
-by every scheduled run. Each one moves through queued, processing, then sent (with the
+them. In production the password recovery worker and scheduled CLI deliver mail after
+commit. SMTP requires TLS with certificate and hostname verification. Each message moves
+through queued, processing, then sent (with the
 Message-ID kept), retry_pending, or failed after 5 attempts. Retries are spaced 5, 20, 45
-and 80 minutes apart (about 2.5 hours in all). **Admin › Outbox** shows them.
+and 80 minutes apart by default. Password reset deliveries retry after 10, 40, 90 and 160
+seconds. **Admin › Outbox** shows delivery metadata. It does not expose message bodies.
 
 Checking SMTP before go-live: set the variables above, then trigger a booking and watch
-the Outbox. A failure shows the cleaned error and is retried. The SMTP path was tested
+the Outbox. Failures are retried and recorded in the worker log. The SMTP path was tested
 against a fake SMTP server only (`tests/test_features.py::FakeSMTP`). **No real provider
 was used in this project**, so a real send is the first production check.
 
 Known ambiguity: if a worker dies after the server accepted a message but before marking
 it sent, the row goes back to retry after 15 minutes and that one email may arrive twice.
 
-**If the mail relay goes down.** Emails are kept and retried over about 2.5 hours (above);
-a delivery pass stops at the first failed connection, so each page pays for at most one
-(up to the 10 s SMTP timeout if the relay hangs rather than refuses). While emails wait,
+**If the mail relay goes down.** The worker retries delivery. The production web process
+continues accepting requests. While emails wait,
 `/healthz` says `degraded`, the admin Overview shows *Email is delayed*, and people on the
 code page are told the code may be slow. A code email that goes out late keeps its code valid for its full lifetime from the
 moment it is sent; one more than 24 hours old is not sent at all. For a longer outage, once the
@@ -173,6 +175,17 @@ relay is back press **Admin > Outbox > Retry failed emails** to resend the last 
 failures (older ones are left as failed).
 
 ## 5. Scheduler and workers
+
+Run `python -m flask --app run password-reset-worker` as a supervised process with the same
+`SECRET_KEY`, SQLite database and `RESET_REDIS_URL` as the web application. Enable persistence
+for the dedicated Redis database and keep it on a trusted network. Use `rediss://` for remote
+connections. When Redis or the worker is unavailable, recovery requests still show the
+generic confirmation. Monitor Redis availability, worker failures and pending mail.
+
+The worker checks which addresses can receive a reset, encrypts queued token emails, retries
+delivery, and clears expired token rows every minute. Requests older than 15 minutes are
+discarded. The web path submits a bounded Redis operation without checking the account or
+waiting for SMTP. Request latency depends on the web host and Redis connection.
 
 The scheduled checks are reminders, attendance and completion, the 24 h collection reminder
 and 48 h release, return and overdue reminders, waiting list, retention and clean-up. They
@@ -212,10 +225,10 @@ Single sign-on with the university's identity provider is not implemented (see
 
 * HTTPS only (`SESSION_COOKIE_SECURE=1`), behind a reverse proxy with `TRUST_PROXY_HOPS`.
 * A real `SECRET_KEY`, SMTP credentials from a secret store, and `FLASK_DEBUG` unset.
-* `APP_ENV=production`: start-up refuses console mail, a missing key or a missing base URL.
+* `APP_ENV=production` validates the HTTPS base URL, signing key, debug flag, SMTP TLS and Redis URL.
 * `ADMIN_EMAILS` lists only the people who run the system (at least two);
-  `flask --app run admins` confirms each one's account. Admins use two-step sign-in
-  (`require_admin_mfa` in Settings; it applies to the admin pages).
+  `flask --app run admins` confirms each one's account. Everyone uses two-step sign-in.
+  Admin tools and elevated staff actions require an enrolled authenticator.
 * Back up the database daily and test a restore. Logs and backups hold personal data, so
   restrict access and apply the retention period in `docs/DATA_PROTECTION_REVIEW.md`.
 * Before go-live, complete the institutional approvals in

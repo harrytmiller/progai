@@ -1,0 +1,18 @@
+{% from "_event_details.html" import event_details %}
+<ul class="event-places">
+  {% for event in event_places %}
+  <li>
+    <strong>{{ event.event_title or 'Staff event' }}</strong>
+    <div class="muted">{{ event.booking_date|nice_date }}, {{ event.start_time }}–{{ event.end_time }} · {{ event.resource_name }}</div>
+    {{ event_details(event) }}
+    <div class="actions">
+      <a href="{{ url_for('public.event_calendar', booking_id=event.booking_id) }}">Download calendar file</a>
+      <form method="post" action="{{ url_for('public.event_leave', booking_id=event.booking_id) }}" data-confirm="Give up your place?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="account">
+        <button type="submit" class="secondary small">Give up place</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>

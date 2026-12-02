@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Admin · Campus Resource Booking{% endblock %}
-{% block main_class %}page wide{% endblock %}
+{% block main_class %}page workspace{% endblock %}
 {% block content %}
-<nav class="tabs" aria-label="Admin">
+<div class="workspace-grid"><aside class="workspace-rail">
+<details open class="workspace-menu"><summary>Admin navigation</summary>
+<nav class="rail-links" aria-label="Admin">
   {% set ep = request.endpoint %}
   {% set kind = (request.view_args or {}).get('kind') or request.args.get('kind') %}
   <a href="{{ url_for('admin.dashboard') }}" {% if ep == 'admin.dashboard' %}aria-current="page"{% endif %}>Overview</a>
   <a href="{{ url_for('admin.bookings') }}" {% if 'booking' in ep %}aria-current="page"{% endif %}>Bookings</a>
-  <a href="{{ url_for('admin.requests_page') }}" {% if ep in ('admin.requests_page', 'admin.appeals', 'admin.decide_appeal', 'admin.decide_extension') %}aria-current="page"{% endif %}>Requests &amp; appeals{% set waiting = pending_requests_count() %}{% if waiting %} <span class="badge">{{ waiting }}</span>{% endif %}</a>
+  <a href="{{ url_for('admin.requests_page') }}" {% if ep in ('admin.requests_page', 'admin.decide_extension') %}aria-current="page"{% endif %}>Requests &amp; appeals{% set waiting = pending_requests_count() %}{% if waiting %} <span class="badge">{{ waiting }}</span>{% endif %}</a>
+  <a href="{{ url_for('admin.appeals') }}" {% if ep in ('admin.appeals', 'admin.decide_appeal') %}aria-current="page"{% endif %}>Appeals</a>
   <a href="{{ url_for('admin.loans') }}" {% if 'loan' in ep or ep in ('admin.checkout', 'admin.approve_request', 'admin.reject_request') %}aria-current="page"{% endif %}>Loans</a>
   <a href="{{ url_for('admin.records', kind='student') }}" {% if 'record' in ep and kind != 'staff' and ep != 'admin.user_record' %}aria-current="page"{% endif %}>Student records</a>
   <a href="{{ url_for('admin.records', kind='staff') }}" {% if 'record' in ep and kind == 'staff' %}aria-current="page"{% endif %}>Staff records</a>
@@ -19,6 +22,8 @@
   <a href="{{ url_for('admin.activity') }}" {% if ep == 'admin.activity' %}aria-current="page"{% endif %}>Audit log</a>
   <a href="{{ url_for('admin.scheduled_checks') }}" {% if ep == 'admin.scheduled_checks' %}aria-current="page"{% endif %}>Scheduled checks</a>
   <a href="{{ url_for('admin.outbox') }}" {% if ep == 'admin.outbox' %}aria-current="page"{% endif %}>Outbox</a>
-</nav>
+</nav></details></aside>
+<div class="workspace-body">
 {% block admin %}{% endblock %}
+</div></div>
 {% endblock %}

@@ -13,6 +13,7 @@ from typing import ClassVar
 from .context import current_request_id
 from .db import Status
 from .permissions import is_admin
+from .security import epoch_ms
 
 NON_BLOCKING = Status.NON_BLOCKING_SQL      # "(2, 8)": cancelled and released
 
@@ -134,10 +135,11 @@ class UserRepository:
             self._SELECT + " WHERE u.student_number IS NULL AND u.staff_id IS NULL"
             " AND u.anonymised_at IS NULL AND u.is_guest = 0 ORDER BY u.user_id").fetchall()
 
-    def rehash_password(self, user_id, password_hash):
+    def rehash_password(self, user_id, password_hash, expected_hash=None):
         """Upgrade a stored hash after a successful login (does not log anyone out)."""
-        self.conn.execute("UPDATE users SET password_hash = ? WHERE user_id = ?",
-                          (password_hash, user_id))
+        return self.conn.execute("UPDATE users SET password_hash = ? WHERE user_id = ?"
+                                 " AND password_hash = COALESCE(?, password_hash)",
+                                 (password_hash, user_id, expected_hash)).rowcount == 1
 
     def get(self, user_id):
         return self.conn.execute(self._SELECT + " WHERE u.user_id = ?", (user_id,)).fetchone()
@@ -190,10 +192,14 @@ class UserRepository:
             " WHERE user_id = ? AND student_number IS NULL AND staff_id IS NULL",
             (full_name, email, university_id, department_id, course, user_id))
 
-    def set_password_hash(self, user_id, password_hash):
+    def set_password_hash(self, user_id, password_hash, expected_version=None):
         """Changing the password also ends every other session."""
-        self.conn.execute("UPDATE users SET password_hash = ?, session_version ="
-                          " session_version + 1 WHERE user_id = ?", (password_hash, user_id))
+        return self.conn.execute(
+            "UPDATE users SET password_hash = ?, session_version = session_version + 1,"
+            " password_changed_ms = MAX(password_changed_ms + 1, ?),"
+            " mfa_secret = CASE WHEN mfa_enabled THEN mfa_secret END"
+            " WHERE user_id = ? AND session_version = COALESCE(?, session_version)",
+            (password_hash, epoch_ms(), user_id, expected_version)).rowcount == 1
 
     def bump_session_version(self, user_id):
         self.conn.execute("UPDATE users SET session_version = session_version + 1"
@@ -205,14 +211,30 @@ class UserRepository:
                           " course = CASE WHEN ? = 'student' THEN course END"
                           " WHERE user_id = ?", (role, role, user_id))
 
-    def set_mfa(self, user_id, secret, enabled):
-        self.conn.execute("UPDATE users SET mfa_secret = ?, mfa_enabled = ?,"
-                          " session_version = session_version + 1 WHERE user_id = ?",
-                          (secret, int(enabled), user_id))
+    def set_mfa(self, user_id, secret, enabled, expected_version=None):
+        return self.conn.execute(
+            "UPDATE users SET mfa_secret = ?, mfa_enabled = ?,"
+            " mfa_last_step = -1, session_version = session_version + 1"
+            " WHERE user_id = ? AND session_version = COALESCE(?, session_version)",
+            (secret, int(enabled), user_id, expected_version)).rowcount == 1
 
-    def set_pending_mfa_secret(self, user_id, secret):
-        self.conn.execute("UPDATE users SET mfa_secret = ? WHERE user_id = ? AND mfa_enabled = 0",
-                          (secret, user_id))
+    def confirm_mfa(self, user_id, secret, version, step):
+        return self.conn.execute(
+            "UPDATE users SET mfa_enabled = 1, mfa_last_step = ?,"
+            " session_version = session_version + 1 WHERE user_id = ? AND session_version = ?"
+            " AND mfa_secret = ? AND mfa_enabled = 0",
+            (step, user_id, version, secret)).rowcount == 1
+
+    def consume_mfa_step(self, user_id, version, step):
+        return self.conn.execute("UPDATE users SET mfa_last_step = ? WHERE user_id = ?"
+                                 " AND session_version = ? AND mfa_enabled = 1"
+                                 " AND mfa_last_step < ?",
+                                 (step, user_id, version, step)).rowcount == 1
+
+    def set_pending_mfa_secret(self, user_id, secret, version):
+        self.conn.execute("UPDATE users SET mfa_secret = ? WHERE user_id = ?"
+                          " AND session_version = ? AND mfa_enabled = 0",
+                          (secret, user_id, version))
 
     def set_suspension(self, user_id, until, reason):
         self.conn.execute("UPDATE users SET suspended_until = ?, suspension_reason = ?"
@@ -405,6 +427,7 @@ class BookingRepository:
             " checked_in_at, booking_type, booker_role, idempotency_key, booked_as_guest,"
             " event_capacity, hold_until, end_date, event_title, event_description,"
             " request_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, (SELECT CASE"
+            " WHEN category = 'specialist_equipment' THEN 'equipment_request'"
             " WHEN category != 'physical_device' THEN 'standard' WHEN sub_type = 'Computer'"
             " THEN 'computer_request' ELSE 'device_loan' END FROM resources"
             " WHERE resource_id = ?)), COALESCE(?, (SELECT role FROM users WHERE user_id = ?)),"
@@ -1050,15 +1073,15 @@ class EmailRepository:
         self.conn = conn
 
     def queue(self, to_address, subject, body, notification_type="general", dedup_key=None,
-              booking_id=None, appeal_id=None, html_body=None):
+              booking_id=None, appeal_id=None, html_body=None, encrypted=False):
         """Queue an email. With a dedup_key, the same logical notification is only
         ever queued once (a repeated or parallel job run adds nothing)."""
         cur = self.conn.execute(
             "INSERT OR IGNORE INTO notification_logs (recipient_email, notification_type,"
-            " subject, body, html_body, dedup_key, booking_id, appeal_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " subject, body, html_body, dedup_key, booking_id, appeal_id, encrypted)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (to_address, notification_type, subject, body, html_body, dedup_key, booking_id,
-             appeal_id))
+             appeal_id, int(encrypted)))
         return cur.lastrowid if cur.rowcount else None
 
     def has_key(self, dedup_key):
@@ -1074,7 +1097,9 @@ class EmailRepository:
             " (julianday('now') - julianday(created_at)) * 24 AS age_hours"
             " FROM notification_logs WHERE (status = 'pending' OR (status = 'retry_pending'"
             " AND (attempted_at IS NULL OR attempted_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now',"
-            " '-' || (attempts * attempts * 5) || ' minutes'))))"
+            " '-' || (attempts * attempts * CASE WHEN notification_type IN"
+            " ('password_reset', 'login_code')"
+            " THEN 10 ELSE 300 END) || ' seconds'))))"
             " AND attempts < ? ORDER BY log_id LIMIT ?", (max_attempts, limit)).fetchall()
 
     def health(self):
@@ -1096,15 +1121,17 @@ class EmailRepository:
 
     def give_up(self, log_id, reason):
         """Never send this one (e.g. a code nobody can use any more)."""
-        self.conn.execute("UPDATE notification_logs SET status = 'failed', last_error = ?"
-                          " WHERE log_id = ?", (reason, log_id))
+        self.conn.execute("UPDATE notification_logs SET status = 'failed', last_error = ?,"
+                          " body = '', html_body = NULL WHERE log_id = ? AND status = 'processing'",
+                          (reason, log_id))
 
     def retry_recent_failures(self, hours=24):
         """After an outage: failed emails of the last `hours` get a fresh set of
         attempts (older ones would be stale)."""
         return self.conn.execute(
             "UPDATE notification_logs SET status = 'retry_pending', attempts = 0"
-            " WHERE status = 'failed' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
+            " WHERE status = 'failed' AND body != ''"
+            " AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
             (f"-{int(hours)} hours",)).rowcount
 
     def claim(self, log_id):
@@ -1118,13 +1145,15 @@ class EmailRepository:
         """Rows a worker claimed and never finished (it died) are tried again."""
         return self.conn.execute(
             "UPDATE notification_logs SET status = 'retry_pending' WHERE status = 'processing'"
-            " AND attempted_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
+            " AND attempted_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now',"
+            " CASE WHEN notification_type = 'password_reset' THEN '-1 minute' ELSE ? END)",
             (f"-{int(minutes)} minutes",)).rowcount
 
     def mark_sent(self, log_id, provider_message_id=None):
         self.conn.execute("UPDATE notification_logs SET status = 'sent',"
                           " sent_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),"
-                          " attempts = attempts + 1, last_error = NULL, provider_message_id = ?"
+                          " attempts = attempts + 1, last_error = NULL, provider_message_id = ?,"
+                          " body = CASE WHEN encrypted THEN '' ELSE body END"
                           " WHERE log_id = ? AND status IN ('processing', 'pending')",
                           (provider_message_id, log_id))
 
@@ -1145,8 +1174,36 @@ class EmailRepository:
                                  " AND sent_at < ?", (cutoff,)).rowcount
 
     def recent(self, limit=100):
-        return self.conn.execute(self._SELECT + " ORDER BY log_id DESC LIMIT ?",
-                                 (limit,)).fetchall()
+        return self.conn.execute(
+            "SELECT created_at, recipient_email AS to_address, notification_type,"
+            " subject, status, attempts FROM notification_logs ORDER BY log_id DESC LIMIT ?",
+            (limit,)).fetchall()
+
+
+class PasswordResetRepository:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def add(self, token_hash, user_id, email, browser_hash, expires_ms, mail_id):
+        self.conn.execute(
+            "INSERT INTO password_reset_tokens (token_hash, user_id, email, browser_hash,"
+            " expires_ms, mail_id) VALUES (?, ?, ?, ?, ?, ?)",
+            (token_hash, user_id, email, browser_hash, expires_ms, mail_id))
+
+    def active(self, token_hash, email, browser_hash, now_ms):
+        return self.conn.execute(
+            "SELECT user_id FROM password_reset_tokens WHERE token_hash = ? AND email = ?"
+            " AND browser_hash = ? AND expires_ms > ?",
+            (token_hash, email, browser_hash, now_ms)).fetchone()
+
+    def mail_is_current(self, mail_id, now_ms):
+        return self.conn.execute(
+            "SELECT 1 FROM password_reset_tokens WHERE mail_id = ? AND expires_ms > ?",
+            (mail_id, now_ms)).fetchone() is not None
+
+    def delete_expired(self, now_ms):
+        return self.conn.execute("DELETE FROM password_reset_tokens WHERE expires_ms <= ?",
+                                 (now_ms,)).rowcount
 
 
 class WaitlistRepository:
@@ -1223,13 +1280,16 @@ class LoginAttemptRepository:
         self.conn.execute("UPDATE login_attempts SET success = 1 WHERE attempt_id = ?",
                           (attempt_id,))
 
+    def discard(self, attempt_id):
+        self.conn.execute("DELETE FROM login_attempts WHERE attempt_id = ?", (attempt_id,))
+
     def failures_since(self, email, since):
         """Failed attempts for this email since `since` and since the last success."""
         return self.conn.execute(
             """SELECT COUNT(*) FROM login_attempts WHERE email = ? AND success = 0
-               AND created_at >= ? AND created_at > IFNULL(
-                   (SELECT MAX(created_at) FROM login_attempts WHERE email = ? AND success = 1),
-                   '')""", (email, since, email)).fetchone()[0]
+               AND created_at >= ? AND attempt_id > COALESCE(
+                   (SELECT MAX(attempt_id) FROM login_attempts WHERE email = ? AND success = 1),
+                   0)""", (email, since, email)).fetchone()[0]
 
     def ip_failures_since(self, ip_address, since):
         return self.conn.execute(
@@ -1550,6 +1610,16 @@ class AttendeeRepository:
     def for_event(self, booking_id):
         return self.conn.execute(self._SELECT + " WHERE a.booking_id = ?"
                                  " ORDER BY a.status, student_name", (booking_id,)).fetchall()
+
+    def places_for_student(self, student_number):
+        return self.conn.execute(
+            """SELECT b.booking_id, b.booking_date, b.start_time, b.end_time,
+                      b.event_title, b.event_description, b.status_id,
+                      r.name AS resource_name, r.location, a.status AS place_status, a.outcome
+               FROM event_attendees a JOIN bookings b ON b.booking_id = a.booking_id
+               JOIN resources r ON r.resource_id = b.resource_id
+               WHERE a.student_number = ? ORDER BY b.booking_date DESC, b.start_time DESC""",
+            (student_number,)).fetchall()
 
     def events_for_student(self, student_number):
         """{booking_id: status} of every event this student signed up to."""

@@ -1,7 +1,6 @@
-{% extends "base.html" %}
+{% extends "atlas_auth.html" %}
 {% block title %}Check your email · Campus Resource Booking{% endblock %}
-{% block main_class %}page tiny{% endblock %}
-{% block content %}
+{% block fields %}
 <h1>Check your email</h1>
 {% if email_delayed() %}
 <p class="flash flash-info"><span><strong>Email is slower than usual right now.</strong> Your code may take a few minutes to arrive. It stays valid for 15 minutes from when it reaches you, so there's no need to request another straight away.</span></p>
@@ -28,6 +27,6 @@
 </form>
 <p class="muted small-text">Codes expire after 15 minutes. After 5 wrong tries you'll need a new code.</p>
 {% if mail_to_console %}
-<p class="flash flash-info"><span><strong>Running locally without email?</strong> No mail server is set up (MAIL_BACKEND is not smtp), so emails - this code included - are printed in the window where the server is running, and listed on the admin Outbox page.</span></p>
+<p class="flash flash-info"><span><strong>Running locally without email?</strong> The verification code is printed in the server console.</span></p>
 {% endif %}
 {% endblock %}

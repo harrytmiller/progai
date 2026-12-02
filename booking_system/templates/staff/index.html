@@ -1,4 +1,5 @@
 {% extends "staff/base_staff.html" %}
+{% from "_event_details.html" import event_details %}
 {% block staff %}
 <div class="row-between">
   <h1>Bookings {% if department %}for {{ department }} resources{% endif %}</h1>
@@ -11,13 +12,14 @@
 <p class="card">Your account isn't linked to a department, so there are no department resources to show. Ask an admin to set your department.</p>
 {% else %}
 <p class="muted">{{ day.isoformat()|nice_date }}. Mark attendance once a booking has started: <em>Attended</em> keeps it from counting as a no-show; <em>No-show</em> records a missed booking.</p>
-<table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
   <thead><tr><th>Time</th><th>Space</th><th>Booked by</th><th>People</th><th>Status</th><th><span class="sr">Attendance</span></th></tr></thead>
   <tbody>
   {% for b in rows %}
   <tr>
     <td>{{ b.start_time }}–{{ b.end_time }}</td>
-    <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span></td>
+    <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span>
+      {% if b.booking_type == 'staff_event' %}<br><strong>{{ b.event_title or 'Staff event' }}</strong>{{ event_details(b) }}{% endif %}</td>
     <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
     <td>{{ b.attendees }}</td>
     <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><span class="muted small-text">checked in {{ b.checked_in_at[11:16] }}</span>{% endif %}</td>
@@ -38,6 +40,6 @@
   <tr><td colspan="6" class="muted">No bookings on this day.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% endif %}
 {% endblock %}

@@ -1,4 +1,4 @@
-# Campus Learning Resource Booking System
+# Campus Atlas · Campus Learning Resource Booking System
 
 A Python prototype that brings bookings for study rooms, labs and classrooms, specialist
 equipment, loanable devices (laptops, cameras, audio kits), academic support sessions and
@@ -23,9 +23,9 @@ with the traceability matrix, test report, security audit and deployment guide b
 ```bash
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt     # Windows
-python seed.py --reset      # demo data (development only); creates .env if there is none
+python seed.py              # create a new demo database and local .env on first run
 python run.py               # open http://127.0.0.1:5000
-python -m pytest            # 904 automated tests with a coverage report
+python -m pytest            # automated tests with a coverage report
 ```
 
 > **Windows:** keep the project in a short folder such as `C:\dev\campus_booking`.
@@ -44,6 +44,10 @@ devices and events as staff, under staff rules - and get the admin pages on top.
 approve, edit or excuse their own bookings, requests, extensions, appeals or account: another
 admin does. `flask --app run admins` shows where each listed address stands.
 
+Students and staff use an emailed one-time code with their password. They can switch to an
+authenticator app in My account. Admins verify an emailed code on their first sign-in, then
+set up an authenticator before opening admin tools. Later admin sign-ins use the authenticator.
+
 **Your own admin account:** the demo data gives `harrytmiller42@gmail.com` a staff record
 (staff ID **S800003**, Harry Miller) and `.env.example` lists it in `ADMIN_EMAILS`. Register
 as staff with that ID and email; the 6-digit code is printed in the server console (until
@@ -60,8 +64,12 @@ Directory people **without** an account, for trying identity verification:
 
 Stop the server before `seed.py --reset`, and **reseed right before presenting**: demo
 dates are relative to the day you seed. In development, emails (confirmations and the
-6-digit codes needed to register or book as a guest) go to the **server console** and to
-**Admin → Outbox**.
+one-time codes for signing in, registering, or booking as a guest) go to the **server console**.
+**Admin → Outbox** shows delivery metadata.
+
+Password recovery requires Redis 6.2 or later. Set `RESET_REDIS_URL` in `.env`, then run
+`python -m flask --app run password-reset-worker` alongside the web app using the same
+configuration. With console mail, the reset token appears in the worker's console.
 
 ## Booking rules at a glance
 
@@ -84,7 +92,7 @@ Monday-Friday). Closures apply to everything.
 **No-shows:** the first (or several on the same day) gets a warning email; no-shows on
 **two different days** suspend booking for 14 days (a setting), cancel upcoming bookings
 and event places, and can be appealed (so can an admin's suspension). **Requests** go to
-an admin, who is emailed: extra study-room time, a 4th device (staff), computers, loan
+an admin, who is emailed: extra study-room time, a 4th device (staff), computers, specialist equipment, loan
 extensions and appeals; the person is emailed the decision. **Guests** are verified against
 the same university records as accounts (an emailed 6-digit code) and follow exactly the
 same rules and limits for their role, including requests, extensions and appeals (from their
@@ -99,10 +107,10 @@ so registering later turns it into the account and every guest booking shows the
 | `/book` | Everyone | Search free spaces and devices; book. Guests give role + university ID + email and confirm with an emailed code; staff can book a lab or classroom as **private** or as an **event** |
 | `/events` | Everyone | Upcoming staff events; verified students take or give up a place |
 | `/booking/<link>` | Guests | Private link (emailed): check in, move or cancel; ask to keep a device longer; appeal no-shows or a suspension |
-| `/login`, `/register` | Everyone | Log in (lockout, optional two-step sign-in, **forgotten password** reset by emailed code); register as a student or staff member with your university details, confirmed by an emailed code |
+| `/login`, `/register` | Everyone | Log in with a password and a one-time code, reset a forgotten password with an emailed token, or register with your university details and an emailed code |
 | `/account` | Logged in | Upcoming bookings, loans and requests; check in; reschedule; cancel; missed-booking counter; **no-show appeal**; waiting list; history; password; two-step sign-in; delete account |
 | `/staff` | Staff (admins are staff) | Today's department bookings with attendance; recurring bookings; **your events and who signed up**; department analytics |
-| `/admin` | Admins (staff listed in `ADMIN_EMAILS`) | Bookings, **Requests & appeals** (extra study-room appointments, more devices for staff, computer requests, device loan extensions, appeals), **Loans** (check devices out and back in, holds, releases), Student and staff records, Manage resources (room **availability slots**, device **collection days**), Availability, Accounts, Analytics, Settings, Audit log, Outbox |
+| `/admin` | Admins (staff listed in `ADMIN_EMAILS`) | Bookings, **Requests & appeals** (extra study-room appointments, more devices for staff, computer and specialist equipment requests, device loan extensions, appeals), **Loans** (check devices out and back in, holds, releases), Student and staff records, Manage resources (room **availability slots**, device **collection days**), Availability, Accounts, Analytics, Settings, Audit log, Outbox |
 
 ## Architecture
 
@@ -247,7 +255,7 @@ released bookings don't count); booking type must suit the resource category; ev
 capacity never exceeded (trigger, also under concurrency); one checkout per device (partial
 unique index); role-specific directory foreign keys with CHECKs tying them to the role;
 availability slots never overlap (trigger); one pending extension per loan; pending or
-declined only for computer requests and study-room requests that say why; a restriction
+declined only for computer requests, specialist equipment requests, and study-room requests that say why; a restriction
 always says who set it; return fields only on returned loans; audit log refuses
 UPDATE and DELETE; `ON DELETE RESTRICT` for anything with history.
 
@@ -255,7 +263,8 @@ UPDATE and DELETE; `ON DELETE RESTRICT` for anything with history.
 
 | Type | Resources | Who | Starts as |
 |---|---|---|---|
-| `standard` | study rooms, support sessions, specialist equipment | students, staff, guests | confirmed (an extra study-room appointment beyond the allowance: pending approval) |
+| `standard` | study rooms, support sessions | students, staff, guests | confirmed (an extra study-room appointment beyond the allowance: pending approval) |
+| `equipment_request` | specialist equipment | eligible students, staff, guests | pending approval (reserves the slot until reviewed or until it starts) |
 | `staff_private` / `staff_event` | labs and classrooms | staff (events have a number of places) | confirmed |
 | `device_loan` | cameras, audio kits | students, staff, guests | confirmed |
 | `computer_request` | laptops | students, staff, guests | pending approval (reserves the laptop until an admin decides) |
@@ -298,7 +307,9 @@ role checks on the server for every action; production refuses unsafe settings. 
 access is never stored: it comes from `ADMIN_EMAILS`, for staff accounts linked to a staff
 record, and admins can't decide anything about their own bookings, requests, appeals or
 account (nor record their own attendance). Redirects only ever go to this site's own pages.
-Forgotten passwords are reset with an emailed code tied to the browser that asked. Privacy:
+Forgotten passwords are reset with a one-use emailed token tied to the browser that asked.
+Redis limits requests to three per address and ten per IP in a rolling hour. A separate
+worker looks up accounts and sends their tokens. Privacy:
 data minimisation in the audit log (no names or contact details), erasure that also clears
 guest snapshots, appeals and the directory link, and automatic retention.
 
@@ -327,7 +338,8 @@ Settings come from environment variables, or from a `.env` file next to `run.py`
 | `BOOKING_DB` | `bookings.db` | database file; a relative path is inside the project folder, and `seed.py` uses the same file |
 | `APP_TIMEZONE` (or `INSTITUTION_TZ`) | `Europe/London` | the institution's time zone (bookings are local times) |
 | `ARGON2_TIME_COST` / `ARGON2_MEMORY_KIB` / `ARGON2_PARALLELISM` | 3 / 65536 / 4 | password hashing cost |
-| `MAIL_BACKEND` | `console` | `smtp` (required in production) with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE` (`starttls` / `ssl` / `none`), `SMTP_FROM` |
+| `MAIL_BACKEND` | `console` | `smtp` (required in production) with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE` (`starttls` or `ssl`), `SMTP_FROM` |
+| `RESET_REDIS_URL` | unset | Redis URL for password recovery and rate limits. Required in production. |
 | `SUPPORT_CONTACT`, `DATA_CONTROLLER`, `DPO_CONTACT` | unset | shown on the public and legal pages only when set (see docs/DEPLOYMENT_GUIDE.md) |
 | `SESSION_COOKIE_SECURE` | off | `1` when served over HTTPS (required in production) |
 | `FLASK_DEBUG` | off | `1` turns on the debugger (never on a shared server) |

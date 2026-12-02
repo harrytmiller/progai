@@ -1,6 +1,7 @@
 """Phase 1, pages and security: the new screens, role checks done on the
 server, idempotency over HTTP, and production safety settings."""
 
+import secrets
 from datetime import datetime
 
 import pytest
@@ -195,6 +196,22 @@ def test_production_refuses_demo_settings(db_path, monkeypatch):
     monkeypatch.delenv("SECRET_KEY", raising=False)
     with pytest.raises(RuntimeError, match="Unsafe production configuration"):
         create_app({"DATABASE": db_path, "APP_ENV": "production"})
+
+
+@pytest.mark.parametrize(("name", "value", "message"), [
+    ("SECRET_KEY", "short", "SECRET_KEY"),
+    ("BASE_URL", "http://bookings.example", "HTTPS"),
+    ("DEBUG", True, "FLASK_DEBUG"),
+    ("SMTP_SECURE", "none", "SMTP_SECURE"),
+    ("RESET_REDIS_URL", "", "RESET_REDIS_URL"),
+])
+def test_production_rejects_individual_unsafe_settings(db_path, name, value, message):
+    config = {"DATABASE": db_path, "APP_ENV": "production", "SECRET_KEY": secrets.token_hex(32),
+              "BASE_URL": "https://bookings.example", "SESSION_COOKIE_SECURE": True,
+              "MAIL_BACKEND": "smtp", "SMTP_SECURE": "starttls",
+              "RESET_REDIS_URL": "rediss://redis.example:6379/0"}
+    with pytest.raises(RuntimeError, match=message):
+        create_app({**config, name: value})
 
 
 def test_audit_entries_carry_the_request_id(app, conn, data):

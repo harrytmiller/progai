@@ -109,8 +109,9 @@ def test_booking_type_must_suit_the_resource(service, data, people):
 
 
 def test_the_resource_decides_the_type_when_none_is_given(service, conn, data):
-    assert BookingRepository(conn).get(service.create(data["alice"], request(data["gpu"])))[
-        "booking_type"] == "standard"
+    equipment = BookingRepository(conn).get(service.create(data["alice"], request(data["gpu"])))
+    assert (equipment["booking_type"], equipment["status_id"]) == (
+        "equipment_request", Status.PENDING_APPROVAL)
     camera = ResourceRepository(conn).create("Cam", data["types"]["Camera"])
     bid = service.create(data["bob"], request(camera))
     booking = BookingRepository(conn).get(bid)

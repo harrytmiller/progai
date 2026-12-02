@@ -806,6 +806,7 @@ def test_an_overnight_booking_keeps_its_real_length_when_moved(client, conn, ser
                                                         False)
     bid = service.create(stu, req(data["gpu"], start="23:00", end="01:00",
                                   end_date=FRIDAY))
+    service.approve(bid, data["admin"])
     client.post("/login", data={"email": "ria@uni.ac.uk", "password": PASSWORD})
     page = client.get(f"/account/bookings/{bid}/change").get_data(as_text=True)
     lengths = page.split('name="duration"')[1].split("</select>")[0]

@@ -6,7 +6,7 @@ import logging
 from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
 from ...db import Status
-from ...permissions import is_admin
+from ...permissions import can
 from ...repositories import AuditRepository
 from .. import admin_required, now, safe_redirect_target
 
@@ -15,7 +15,8 @@ log = logging.getLogger("booking.admin")
 PAGE_SIZE = 25
 BOOKING_MODES = {"standard": "Standard", "staff_private": "Private (staff)",
                  "staff_event": "Event (staff)", "device_loan": "Device loan",
-                 "computer_request": "Computer request", "guest": "Made as a guest"}
+                 "computer_request": "Computer request", "equipment_request": "Equipment request",
+                 "guest": "Made as a guest"}
 SORTS = {"newest": "Date, newest first", "oldest": "Date, oldest first",
          "made": "Most recently made"}
 
@@ -76,7 +77,7 @@ def _own_target():
 def admin_counts():
     """How many decisions are waiting (the Requests tab's badge), admins only."""
     def count():
-        if not is_admin(g.get("user")):
+        if not can(g.get("user"), "manage_bookings"):
             return 0
         return g.db.execute(
             "SELECT (SELECT COUNT(*) FROM bookings WHERE status_id = ?)"

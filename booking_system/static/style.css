@@ -324,6 +324,12 @@ details[open] > summary::before { transform: rotate(45deg); }
          white-space: nowrap; line-height: 1.5; }
 .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .status-confirmed { background: var(--accent-soft); color: #14389f; }
+[data-booking-kind][hidden], [data-event-fields][hidden] { display: none; }
+.event-details { margin-block: .35rem; }
+.event-details summary { cursor: pointer; color: var(--accent); }
+.event-details p { max-inline-size: 58ch; white-space: pre-wrap; overflow-wrap: anywhere; margin: .35rem 0; }
+.event-places { list-style: none; margin: .65rem 0; padding: 0; }
+.event-places li { padding-block: .65rem; border-block-end: 1px solid var(--surface-2); }
 .status-cancelled { background: var(--surface); color: var(--ink-2); }
 .status-completed { background: var(--good-soft); color: var(--good); }
 .status-no-show, .status-no_show { background: var(--bad-soft); color: var(--bad); }

@@ -110,8 +110,10 @@ CREATE TABLE IF NOT EXISTS users (
     department_id   INTEGER REFERENCES departments(department_id) ON DELETE SET NULL,
     course          TEXT,
     session_version INTEGER NOT NULL DEFAULT 0,   -- bumped to log out every session
+    password_changed_ms INTEGER NOT NULL DEFAULT 0,
     mfa_secret      TEXT,                          -- base32 TOTP secret
     mfa_enabled     INTEGER NOT NULL DEFAULT 0 CHECK (mfa_enabled IN (0, 1)),
+    mfa_last_step   INTEGER NOT NULL DEFAULT -1,
     suspended_until TEXT,                          -- YYYY-MM-DD, set by an admin
     suspension_reason TEXT,
     no_show_exempt  INTEGER NOT NULL DEFAULT 0 CHECK (no_show_exempt IN (0, 1)),
@@ -211,7 +213,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     resource_id     INTEGER NOT NULL REFERENCES resources(resource_id) ON DELETE RESTRICT,
     booking_type    TEXT NOT NULL DEFAULT 'standard'
                     CHECK (booking_type IN ('standard', 'staff_private', 'staff_event',
-                                            'device_loan', 'computer_request')),
+                                            'device_loan', 'computer_request', 'equipment_request')),
     -- the role of the person it is for, when it was made (version 12: always set,
     -- and a trigger checks it is that account's role)
     booker_role     TEXT NOT NULL CHECK (booker_role IN ('student', 'staff')),
@@ -261,10 +263,10 @@ CREATE TABLE IF NOT EXISTS bookings (
     -- pending / declined: computer requests, and requests beyond an allowance -
     -- an extra study-room appointment, or more devices at once (staff) - which
     -- always say why they are needed
-    CHECK (status_id NOT IN (5, 9) OR booking_type = 'computer_request'
+    CHECK (status_id NOT IN (5, 9) OR booking_type IN ('computer_request', 'equipment_request')
            OR (booking_type IN ('standard', 'device_loan') AND request_note IS NOT NULL)),
     CHECK (request_note IS NULL
-           OR booking_type IN ('standard', 'device_loan', 'computer_request')),
+           OR booking_type IN ('standard', 'device_loan', 'computer_request', 'equipment_request')),
     CHECK (status_id != 8 OR booking_type IN ('device_loan', 'computer_request')),
     CHECK (hold_until IS NULL OR booking_type IN ('device_loan', 'computer_request'))
 );
@@ -552,6 +554,7 @@ CREATE TABLE IF NOT EXISTS notification_logs (
     subject         TEXT NOT NULL,
     body            TEXT NOT NULL,
     html_body       TEXT,
+    encrypted       INTEGER NOT NULL DEFAULT 0 CHECK (encrypted IN (0, 1)),
     -- 'pending' = queued; 'processing' while a worker sends it; 'retry_pending'
     -- after a failure that will be retried; 'failed' when retries are used up.
     status          TEXT NOT NULL DEFAULT 'pending'
@@ -569,6 +572,34 @@ CREATE TABLE IF NOT EXISTS notification_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_notification_logs_pending ON notification_logs(status, log_id);
 CREATE INDEX IF NOT EXISTS idx_notification_logs_recipient ON notification_logs(recipient_email);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_hash      TEXT PRIMARY KEY NOT NULL,
+    user_id         INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    email           TEXT NOT NULL,
+    browser_hash    TEXT NOT NULL,
+    expires_ms      INTEGER NOT NULL,
+    mail_id         INTEGER NOT NULL UNIQUE REFERENCES notification_logs(log_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_password_reset_expiry ON password_reset_tokens(expires_ms);
+
+CREATE TRIGGER IF NOT EXISTS revoke_password_resets
+AFTER UPDATE OF password_changed_ms, email ON users
+WHEN NEW.password_changed_ms != OLD.password_changed_ms OR NEW.email != OLD.email
+BEGIN
+    DELETE FROM password_reset_tokens WHERE user_id = NEW.user_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS scrub_password_reset_email
+AFTER DELETE ON password_reset_tokens
+BEGIN
+    UPDATE notification_logs SET body = '', html_body = NULL,
+        status = CASE WHEN status = 'sent' THEN status ELSE 'failed' END,
+        last_error = CASE WHEN status IN ('pending', 'processing', 'retry_pending')
+                          THEN 'Password reset expired or was revoked' ELSE last_error END
+    WHERE log_id = OLD.mail_id;
+END;
 
 -- Waiting list for a resource and time that is already taken
 CREATE TABLE IF NOT EXISTS waitlist (
@@ -604,12 +635,12 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 CREATE INDEX IF NOT EXISTS idx_login_attempts_email ON login_attempts(email, created_at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip_address, created_at);
 
--- One-time email codes (registration, guests). ip_address limits how many
+-- One-time email codes for registration, guest booking and sign-in. ip_address limits how many
 -- codes one client can trigger across many addresses.
 CREATE TABLE IF NOT EXISTS verification_codes (
     code_id         INTEGER PRIMARY KEY AUTOINCREMENT,
     email           TEXT NOT NULL,
-    purpose         TEXT NOT NULL CHECK (purpose IN ('register', 'guest', 'reset')),
+    purpose         TEXT NOT NULL CHECK (purpose IN ('register', 'guest', 'reset', 'login')),
     code_hash       TEXT NOT NULL,
     expires_at      TEXT NOT NULL,
     used_at         TEXT,
@@ -721,8 +752,8 @@ BEGIN
                         > NEW.booking_date || 'T' || NEW.start_time);
 END;
 
--- The booking type must suit the resource: standard -> rooms, labs, support,
--- in-place specialist equipment;
+-- The booking type must suit the resource: standard -> rooms, labs and support;
+-- equipment_request -> in-place specialist equipment;
 -- staff_private / staff_event -> labs and classrooms; device_loan -> devices
 -- other than computers; computer_request -> computers. Event capacity <= room.
 CREATE TRIGGER IF NOT EXISTS trg_bookings_type_insert
@@ -732,8 +763,8 @@ BEGIN
     WHERE NOT EXISTS (
         SELECT 1 FROM resources r WHERE r.resource_id = NEW.resource_id AND (
             (NEW.booking_type = 'standard'
-                AND r.category IN ('study_room', 'lab_classroom', 'support_session',
-                                       'specialist_equipment'))
+                AND r.category IN ('study_room', 'lab_classroom', 'support_session'))
+            OR (NEW.booking_type = 'equipment_request' AND r.category = 'specialist_equipment')
             OR (NEW.booking_type IN ('staff_private', 'staff_event')
                 AND r.category = 'lab_classroom')
             OR (NEW.booking_type = 'device_loan'
@@ -752,8 +783,8 @@ BEGIN
     WHERE NOT EXISTS (
         SELECT 1 FROM resources r WHERE r.resource_id = NEW.resource_id AND (
             (NEW.booking_type = 'standard'
-                AND r.category IN ('study_room', 'lab_classroom', 'support_session',
-                                       'specialist_equipment'))
+                AND r.category IN ('study_room', 'lab_classroom', 'support_session'))
+            OR (NEW.booking_type = 'equipment_request' AND r.category = 'specialist_equipment')
             OR (NEW.booking_type IN ('staff_private', 'staff_event')
                 AND r.category = 'lab_classroom')
             OR (NEW.booking_type = 'device_loan'

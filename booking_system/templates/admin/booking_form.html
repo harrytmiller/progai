@@ -1,6 +1,11 @@
 {% extends "admin/base_admin.html" %}
+{% from "_event_details.html" import event_details %}
 {% block admin %}
 <h1>{% if booking %}Booking #{{ booking.booking_id }}{% else %}New booking{% endif %}</h1>
+{% if booking and booking.booking_type == 'staff_event' %}
+<p><strong>{{ booking.event_title or 'Staff event' }}</strong></p>
+{{ event_details(booking) }}
+{% endif %}
 {% if booking %}
 <p class="muted">Booked by <strong>{{ booking.full_name }}</strong> ({{ booking.university_id }}, {{ booking.email }})
   · created {{ booking.created_at|local_time }} · last updated {{ booking.updated_at|local_time }}</p>
@@ -79,7 +84,7 @@
 <section aria-labelledby="hist-h">
   <h2 id="hist-h">History</h2>
   {% if events %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
     <tbody>
     {% for e in events %}
@@ -87,7 +92,7 @@
       <td>{{ e.action|replace('_', ' ') }}</td><td>{{ e.details }}</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="muted">No recorded changes (this booking was created before the activity log existed).</p>{% endif %}
   {% if booking.series_id %}
   <form method="post" action="{{ url_for('admin.cancel_series', series_id=booking.series_id) }}" class="inline-form" data-confirm="Cancel every remaining booking in this series?">

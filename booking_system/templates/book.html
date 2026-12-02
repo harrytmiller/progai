@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% from "_event_details.html" import event_details %}
 {% block title %}Book a space · Campus Resource Booking{% endblock %}
-{% macro result_row(r, first) %}
+{% macro result_row(r, chosen) %}
       <label class="result">
-        <input type="radio" name="resource_id" value="{{ r.resource_id }}" required {% if first %}checked{% endif %}>
+        <input type="radio" name="resource_id" value="{{ r.resource_id }}" required data-resource-selection
+               data-category="{{ r.category }}" {% if r.category == 'specialist_equipment' or r.sub_type == 'Computer' %}data-approval{% endif %}
+               {% if chosen == r.resource_id|string %}checked{% endif %}>
         <span class="result-name">{{ r.name }}</span>
-        <span class="result-meta">{{ kind_label(r) }}{% if r.device_number %} #{{ r.device_number }}{% endif %} · {{ r.location or 'Location TBC' }}{% if r.category != 'physical_device' %} · up to {{ r.capacity }}{% endif %}{% if r.accessible %} · step-free{% endif %}{% if r.sub_type == 'Computer' %} · needs approval{% elif r.category == 'physical_device' %} · collect from the desk{% endif %}</span>
+        <span class="result-meta">{{ kind_label(r) }}{% if r.device_number %} #{{ r.device_number }}{% endif %} · {{ r.location or 'Location TBC' }}{% if r.category != 'physical_device' %} · up to {{ r.capacity }}{% endif %}{% if r.accessible %} · step-free{% endif %}{% if r.sub_type == 'Computer' or r.category == 'specialist_equipment' %} · needs approval{% elif r.category == 'physical_device' %} · collect from the desk{% endif %}</span>
         {% set sp = specs(r) %}{% if sp %}<span class="specs">{% for k, v in sp.items() %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}
       </label>
 {% endmacro %}
@@ -24,13 +27,14 @@
   <h2 id="who-h">First: are you booking as a student or a member of staff?</h2>
   <p class="muted">What you can book depends on it: students book study rooms, staff book labs and classrooms, and both borrow devices. We'll check your details against the university's records before anything is booked.</p>
   <p class="actions">
-    <a class="button" href="{{ url_for('public.book', **{'as': 'student', 'date': args.get('date', '')}) }}">I'm a student</a>
-    <a class="button secondary" href="{{ url_for('public.book', **{'as': 'staff', 'date': args.get('date', '')}) }}">I'm a member of staff</a>
+    <a class="button" href="{{ url_for('public.book', **student_search) }}">I'm a student</a>
+    <a class="button secondary" href="{{ url_for('public.book', **staff_search) }}">I'm a member of staff</a>
   </p>
 </section>
 {% else %}
 {% set base = {'date': day.isoformat()} %}{% if not current_user %}{% set _ = base.update({'as': role}) %}{% endif %}
-<nav class="tabs small" aria-label="What to book">
+{% if args.get('resource_id') %}{% set _ = base.update({'resource_id': args.get('resource_id')}) %}{% endif %}
+<nav class="tabs small" aria-label="What to book" data-booking-categories>
   <a href="{{ url_for('public.book', **base) }}" {% if not category %}aria-current="page"{% endif %}>Everything you can book</a>
   {% for c in allowed %}
   <a href="{{ url_for('public.book', category=c, **base) }}" {% if category == c %}aria-current="page"{% endif %}>{{ category_labels[c] }}</a>
@@ -64,6 +68,7 @@
 {% endif %}
 
 <form method="get" class="search card" id="search">
+  <input type="hidden" name="resource_id" value="{{ args.get('resource_id', '') }}">
   {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
   {% if not current_user %}<input type="hidden" name="as" value="{{ role }}">{% endif %}
   {% if device_mode %}
@@ -122,29 +127,37 @@
 
 {% if search %}
 <section aria-labelledby="results-h">
-  <h2 id="results-h">{{ search.date.strftime('%a %d %b') }}, {{ search.start }}–{{ search.end }}{% if search.end_date != search.date %} <span class="muted">({{ 'returned' if device_mode else 'next day,' }} {{ search.end_date.strftime('%a %d %b') }})</span>{% endif %}</h2>
+  <h2 id="results-h" tabindex="-1">{{ results|length }} available · {{ search.date.strftime('%a %d %b') }}, {{ search.start }}–{{ search.end }}{% if search.end_date != search.date %} <span class="muted">({{ 'returned' if device_mode else 'next day,' }} {{ search.end_date.strftime('%a %d %b') }})</span>{% endif %}</h2>
   {% if results %}
-  <form method="post" class="card stack">
+  <form method="post" class="card stack" data-booking-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="form_token" value="{{ form_token() }}">
     {% for k in ['date', 'start', 'duration', 'attendees', 'type_id', 'accessible', 'category', 'return_date', 'return_time'] %}
     <input type="hidden" name="{{ k }}" value="{{ args.get(k, '') }}">
     {% endfor %}
     <fieldset class="results">
-      <legend>{% if device_mode %}Choose a unit{% else %}Choose a space{% endif %} ({{ results|length }} available)</legend>
-      {% for r in (results|sort(attribute='device_number') if device_mode else results) %}{{ result_row(r, loop.first) }}{% endfor %}
+      <legend>{% if device_mode %}Choose a unit{% else %}Choose a resource{% endif %} ({{ results|length }} available)</legend>
+      {% set chosen = args.get('resource_id', '') %}
+      {% if chosen and chosen|int not in results|map(attribute='resource_id')|list %}
+        <p class="hint">Your previous choice is unavailable for this search. Choose another resource.</p>
+      {% endif %}
+      {% for r in (results|sort(attribute='device_number') if device_mode else results) %}{{ result_row(r, chosen) }}{% endfor %}
     </fieldset>
+    <section class="booking-drawer stack" aria-labelledby="booking-drawer-title" data-booking-drawer>
+    <h3 id="booking-drawer-title">Booking details<span data-chosen-name></span></h3>
     {% if current_user and current_user.role == 'staff' and results|selectattr('category', 'equalto', 'lab_classroom')|list %}
-    <fieldset class="choice">
+    <fieldset class="choice" data-booking-kind>
       <legend>Kind of booking <span class="hint">labs and classrooms only; you can also turn a private booking into an event later</span></legend>
       <label class="check"><input type="radio" name="booking_type" value="" checked> Private (staff use)</label>
       <label class="check"><input type="radio" name="booking_type" value="staff_event"> Event students can sign up to</label>
+      <div class="stack" data-event-fields>
       <label><span>Places at the event <span class="hint">events only; fewer than the room holds, as you are there too</span></span>
         <input type="number" name="event_capacity" min="1" max="500" inputmode="numeric"></label>
       <label><span>Event title <span class="hint">events only; students see it</span></span>
         <input name="event_title" maxlength="120"></label>
       <label><span>What the event is about <span class="hint">optional</span></span>
         <textarea name="event_description" maxlength="2000" rows="3"></textarea></label>
+      </div>
     </fieldset>
     {% endif %}
     <label>Reason for booking
@@ -163,11 +176,12 @@
           <input name="guest_id" value="{{ guest.get('guest_id', '') }}" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
         <label class="full">University email<input type="email" name="email" value="{{ guest.get('email', '') }}" required autocomplete="email"></label>
       </div>
-      <label class="check"><input type="checkbox" name="privacy" value="1" required>
-        I understand my university ID, name and email are stored with my booking and can be seen by the Learning Resources team, as the <a href="/privacy-policy">privacy policy</a> explains, and I accept the <a href="/terms-of-service">terms of service</a>.</label>
+      <label class="check"><input type="checkbox" name="privacy" value="1" required><span>
+        I understand my university ID, name and email are stored with my booking and can be seen by the Learning Resources team, as the <a href="/privacy-policy">privacy policy</a> explains, and I accept the <a href="/terms-of-service">terms of service</a>.</span></label>
     </fieldset>
     {% endif %}
-    <button type="submit" data-busy-text="Booking…">Confirm booking</button>
+    <button type="submit" data-busy-text="Booking…" data-booking-submit>Confirm booking</button>
+    </section>
   </form>
   {% else %}
   <p class="card">Nothing matching is free for that whole period.
@@ -175,7 +189,7 @@
     {% if alternatives %}
     <p class="chips">
       {% for s in alternatives[:12] %}
-      <a class="chip" href="{{ url_for('public.book', date=day.isoformat(), start=s, duration=search.duration, attendees=search.attendees, type_id=search.type_id or '', accessible=1 if search.accessible else '') }}">{{ s }}</a>
+      <a class="chip" href="{{ url_for('public.book', date=day.isoformat(), start=s, duration=search.duration, attendees=search.attendees, type_id=search.type_id or '', accessible=1 if search.accessible else '', category=category or '', resource_id=args.get('resource_id', ''), **{'as': role}) }}">{{ s }}</a>
       {% endfor %}
     </p>
     {% endif %}
@@ -183,7 +197,7 @@
     <section class="card stack" aria-labelledby="wait-h">
       <h3 id="wait-h">Join the waiting list</h3>
       {% if current_user %}
-      <p class="muted">If one of these frees up, we'll book it for you automatically (if you're still eligible) and let you know.</p>
+      <p class="muted">If a resource frees up and you're still eligible, we'll let you know.{% if busy|selectattr('category', 'equalto', 'specialist_equipment')|list %} Specialist equipment still needs approval.{% endif %}</p>
       <form method="post" action="{{ url_for('public.join_waitlist') }}" class="stack">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% for k in ['date', 'start', 'duration', 'attendees'] %}
@@ -192,7 +206,7 @@
         <fieldset class="results">
           <legend>Space you'd like</legend>
           {% for r in busy %}
-          <label class="result"><input type="radio" name="resource_id" value="{{ r.resource_id }}" required {% if loop.first %}checked{% endif %}>
+          <label class="result"><input type="radio" name="resource_id" value="{{ r.resource_id }}" required data-resource-selection {% if args.get('resource_id') == r.resource_id|string %}checked{% endif %}>
             <span class="result-name">{{ r.name }}</span><span class="result-meta">{{ kind_label(r) }} · {{ r.location }}</span></label>
           {% endfor %}
         </fieldset>
@@ -214,7 +228,7 @@
   <h2 id="mine-h">Your upcoming bookings</h2>
   {% set upcoming = my_bookings|selectattr('status', 'equalto', 'Confirmed')|list %}
   {% if upcoming %}
-  <table>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table>
     <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Reason</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>
     {% for b in upcoming %}
@@ -222,7 +236,8 @@
       <td>#{{ b.booking_id }}</td>
       <td>{{ b.booking_date|nice_date }}</td>
       <td>{{ b.start_time }}–{{ b.end_time }}</td>
-      <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span></td>
+      <td>{{ b.resource_name }}<br><span class="muted">{{ b.location }}</span>
+        {% if b.booking_type == 'staff_event' %}<br><strong>{{ b.event_title or 'Staff event' }}</strong>{{ event_details(b) }}{% endif %}</td>
       <td>{{ b.reason }}</td>
       <td class="actions">
         <a class="button secondary small" href="{{ url_for('account.change_booking', booking_id=b.booking_id) }}">Reschedule</a>
@@ -234,12 +249,18 @@
     </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}
   <p class="muted">You have no upcoming bookings.</p>
   {% endif %}
   <p><a href="{{ url_for('account.account') }}">See your full booking history, check in, and manage your account</a></p>
 </section>
+{% if event_places %}
+<section aria-labelledby="book-events-h">
+  <h2 id="book-events-h">Your upcoming events</h2>
+  {% include "_event_places.html" %}
+</section>
+{% endif %}
 {% else %}
 <p class="muted small-text">Booked as a guest? Use the link in your confirmation email to reschedule, check in or cancel.</p>
 {% endif %}

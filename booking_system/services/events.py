@@ -159,3 +159,17 @@ class EventService:
             result.append({"event": e, "places_left": e["event_capacity"] - e["places_taken"],
                            "my_status": mine.get(e["booking_id"])})
         return result
+
+    def my_places(self, user):
+        """Upcoming confirmed places and the student's event history."""
+        if not user or not user["student_number"]:
+            return [], []
+        now = self.clock()
+        upcoming, history = [], []
+        for event in self.bookings.attendees.places_for_student(user["student_number"]):
+            if (event["place_status"] == "confirmed" and event["status_id"] == Status.CONFIRMED
+                    and _starts_at(event) > now):
+                upcoming.append(event)
+            else:
+                history.append(event)
+        return upcoming[::-1], history

@@ -11,6 +11,7 @@ from ..validation import (
     to_minutes,
 )
 from .common import (
+    APPROVAL_TYPES,
     BookingError,
     BookingRequest,
     _ends_at,
@@ -38,6 +39,7 @@ class SeriesMixin:
                 raise BookingError("That resource does not exist.", codes.RESOURCE_NOT_FOUND)
             owner = self.users.get(user_id)
             booking_type = self.default_type(resource, owner["role"] if owner else None)
+            pending = booking_type in APPROVAL_TYPES
             if resource["category"] == "physical_device":
                 # a series would skip the loan rules (devices at a time, requests)
                 raise BookingError("Devices are lent one loan at a time, so they can't repeat: "
@@ -63,9 +65,13 @@ class SeriesMixin:
                 booking_id = self.bookings.create(
                     user_id, resource_id, iso(day), start_time, end_time, reason,
                     request.attendees, series_id=series_id, created_by=actor_id,
+                    status_id=Status.PENDING_APPROVAL if pending else Status.CONFIRMED,
                     booking_type=booking_type, booker_role=booker_role)
+                booking = self.bookings.get(booking_id)
                 self.events.add(booking_id, actor_id, "created",
-                                f"{short_slot(self.bookings.get(booking_id))} (series #{series_id})")
+                                f"{short_slot(booking)} (series #{series_id})")
+                if pending:
+                    self._notify_request_received(booking)
                 created.append(booking_id)
             if not created:
                 raise BookingError(["None of those dates could be booked."]
@@ -73,23 +79,25 @@ class SeriesMixin:
                                    codes.BOOKING_CONFLICT)
             self.events.add(None, actor_id, "series_created",
                             f"series #{series_id}: {len(created)} of {occurrences} booked")
-            self.notifier.notify(user_id, "Recurring booking created",
-                                 f"{len(created)} of {occurrences} dates were booked for "
+            self.notifier.notify(user_id, "Recurring request received" if pending
+                                 else "Recurring booking created",
+                                 f"{len(created)} of {occurrences} dates "
+                                 f"{'are waiting for approval' if pending else 'were booked'} for "
                                  f"{resource['name']} at {start_time}-{end_time}."
                                  + (" Skipped: " + "; ".join(f"{d:%a} {d.day} {d:%b} ({why})"
                                                             for d, why in skipped)
                                     if skipped else ""), "/account/", kind="series_created")
         return {"series_id": series_id, "created": created, "skipped": skipped,
-                "occurrences": occurrences}
+                "occurrences": occurrences, "pending": pending}
 
     def cancel_series(self, series_id, from_date, actor_id):
         from_date = parse_date(from_date)
         count = 0
         with transaction(self.conn):
-            rows, _ = self.bookings.search(series_id=series_id, status_id=Status.CONFIRMED,
+            rows, _ = self.bookings.search(series_id=series_id,
                                            date_from=iso(from_date), limit=None, order="oldest")
             for booking in rows:
-                if _ends_at(booking) <= self.clock():
+                if booking["status_id"] not in Status.UPCOMING or _ends_at(booking) <= self.clock():
                     continue                       # already happened: history stays
                 self._cancel(booking, actor_id, "recurring series cancelled")
                 count += 1

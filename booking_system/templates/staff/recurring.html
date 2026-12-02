@@ -5,7 +5,7 @@
 
 {% if result %}
 <section class="card" aria-live="polite">
-  <h2>{{ result.created|length }} of {{ result.occurrences }} dates booked</h2>
+  <h2>{{ result.created|length }} of {{ result.occurrences }} dates {{ 'requested' if result.pending else 'booked' }}</h2>
   {% if result.skipped %}
   <p>Skipped:</p>
   <ul>{% for day, why in result.skipped %}<li>{{ day.strftime('%a') }} {{ day.day }} {{ day.strftime('%b') }}: {{ why }}</li>{% endfor %}</ul>

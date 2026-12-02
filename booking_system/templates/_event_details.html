@@ -1,0 +1,8 @@
+{% macro event_details(event) %}
+{% if event.event_description %}
+<details class="event-details">
+  <summary>Event details</summary>
+  <p>{{ event.event_description }}</p>
+</details>
+{% endif %}
+{% endmacro %}

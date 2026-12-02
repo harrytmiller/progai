@@ -1,4 +1,4 @@
-"""Login (with lockout and optional two-step sign-in), logout and registration
+"""Login with lockout and two-step sign-in, logout and registration
 (confirmed with an emailed code)."""
 
 import logging
@@ -6,6 +6,7 @@ import secrets
 
 from flask import (
     Blueprint,
+    current_app,
     flash,
     g,
     redirect,
@@ -15,10 +16,12 @@ from flask import (
     url_for,
 )
 
+from ..db import transaction
 from ..passwords import dummy_hash, hash_password, verify_password
 from ..permissions import is_admin
 from ..repositories import SettingsRepository, UserRepository
-from ..security import verify_totp
+from ..security import epoch_ms, matching_totp_step
+from ..services.password_reset import complete_reset, enqueue_reset
 from ..validation import (
     ValidationError,
     parse_role,
@@ -26,12 +29,18 @@ from ..validation import (
     validate_institutional_id,
     validate_password,
 )
-from . import account_service, now, safe_redirect_target, start_user_session
+from . import (
+    account_service,
+    authenticator_time,
+    safe_redirect_target,
+    start_user_session,
+)
 
 bp = Blueprint("auth", __name__)
 log = logging.getLogger("booking.auth")
 
 GENERIC_FAILURE = "Email or password is incorrect."
+MFA_CHALLENGE_MS = 5 * 60_000
 
 
 def _safe_next(target):
@@ -39,10 +48,28 @@ def _safe_next(target):
     return safe_redirect_target(target)
 
 
-def _after_login(user):
+def _after_login(user, target):
+    if is_admin(user) and not user["mfa_enabled"]:
+        return redirect(url_for("account.mfa"))
     default = (url_for("admin.bookings") if is_admin(user)
                else url_for("staff.index") if user["role"] == "staff" else url_for("public.book"))
-    return redirect(_safe_next(request.args.get("next")) or default)
+    return redirect(target or default)
+
+
+def _send_login_code(accounts, challenge):
+    return accounts.send_code(
+        challenge["email"], "login",
+        "Enter this code in the browser where you signed in.",
+        {"nonce": challenge["nonce"]}, request.remote_addr or "",
+        signing_key=current_app.secret_key)
+
+
+def _valid_challenge(user, challenge):
+    return (user and not user["anonymised_at"] and not user["is_guest"]
+            and user["session_version"] == challenge.get("version")
+            and user["email"] == challenge.get("email")
+            and bool(user["mfa_enabled"]) == challenge.get("authenticator")
+            and challenge["expires_ms"] > epoch_ms())
 
 
 def _too_many(minutes, email):
@@ -77,62 +104,94 @@ def login():
             log.warning("Failed login for %s from %s", email, request.remote_addr)
             flash(GENERIC_FAILURE, "error")
             return render_template("login.html", email=email), 401
-        if needs_rehash:     # an older hash: upgrade it to Argon2id now we know the password
-            UserRepository(g.db).rehash_password(user["user_id"], hash_password(password))
-        if user["mfa_enabled"]:
-            # Not a successful login yet: the attempt stays counted as a failure
-            # until the two-step code is right, so the code step is rate-limited too.
-            session.clear()
-            session["mfa_user_id"] = user["user_id"]
-            session["mfa_next"] = _safe_next(request.args.get("next"))
-            return redirect(url_for("auth.login_mfa"))
-        accounts.login_succeeded(attempt_id, user["user_id"])
-        start_user_session(user)
-        log.info("User %s logged in", user["user_id"])
-        return _after_login(user)
+        if needs_rehash and not UserRepository(g.db).rehash_password(
+                user["user_id"], hash_password(password), expected_hash=user["password_hash"]):
+            flash(GENERIC_FAILURE, "error")
+            return render_template("login.html", email=email), 401
+        # A valid password doesn't reset failures. Only a completed sign-in does.
+        accounts.attempts.discard(attempt_id)
+        challenge = {"user_id": user["user_id"], "version": user["session_version"],
+                     "email": user["email"], "authenticator": bool(user["mfa_enabled"]),
+                     "nonce": secrets.token_urlsafe(16),
+                     "expires_ms": epoch_ms() + MFA_CHALLENGE_MS,
+                     "next": _safe_next(request.args.get("next"))}
+        session.clear()
+        session["pending_mfa"] = challenge
+        if not challenge["authenticator"] and not _send_login_code(accounts, challenge):
+            flash("The email limit has been reached. Wait before requesting another code.", "error")
+        return redirect(url_for("auth.login_mfa"))
     return render_template("login.html", email="")
 
 
 @bp.route("/login/mfa", methods=["GET", "POST"])
 def login_mfa():
-    user_id = session.get("mfa_user_id")
-    user = UserRepository(g.db).get(user_id) if user_id else None
-    if user is None:
+    challenge = session.get("pending_mfa")
+    users = UserRepository(g.db)
+    user = users.get(challenge["user_id"]) if challenge else None
+    if not challenge or not _valid_challenge(user, challenge):
+        session.pop("pending_mfa", None)
         return redirect(url_for("auth.login"))
+    authenticator = challenge["authenticator"]
     if request.method == "POST":
         accounts = account_service()
+        if request.form.get("resend") and not authenticator:
+            if _send_login_code(accounts, challenge):
+                flash("A new sign-in code is on its way.", "success")
+            else:
+                flash("The email limit has been reached. Wait before requesting another code.",
+                      "error")
+            return redirect(url_for("auth.login_mfa"))
         locked, attempt_id = accounts.begin_login_attempt(user["email"], request.remote_addr,
                                                           SettingsRepository(g.db))
         if locked:
             return _too_many(locked, user["email"])
-        if not verify_totp(user["mfa_secret"], request.form.get("code"),
-                           for_time=now().timestamp()):
-            flash("That code didn't work. Use the current code from your authenticator app.",
-                  "error")
-            return render_template("login_mfa.html"), 401
-        accounts.login_succeeded(attempt_id, user["user_id"])
-        target = session.get("mfa_next")
+        code = request.form.get("code")
+        try:
+            if not authenticator:
+                row = accounts.verify_code(user["email"], "login", code,
+                                           signing_key=current_app.secret_key,
+                                           nonce=challenge["nonce"])
+            with transaction(g.db):
+                user = users.get(challenge["user_id"])
+                if not _valid_challenge(user, challenge):
+                    raise ValidationError("This sign-in has expired. Log in again.")
+                if authenticator:
+                    step = matching_totp_step(user["mfa_secret"], code,
+                                              for_time=authenticator_time())
+                    if step is None or not users.consume_mfa_step(
+                            user["user_id"], challenge["version"], step):
+                        raise ValidationError("Use the current code from your authenticator app.")
+                else:
+                    accounts.consume_code(row["code_id"])
+                accounts.login_succeeded(attempt_id, user["user_id"])
+        except ValidationError as err:
+            flash(str(err), "error")
+            return render_template("login_mfa.html", authenticator=authenticator), 401
         start_user_session(user)
         log.info("User %s logged in with two-step sign-in", user["user_id"])
-        return redirect(target or url_for("public.book"))
-    return render_template("login_mfa.html")
+        return _after_login(user, challenge["next"])
+    return render_template("login_mfa.html", authenticator=authenticator)
 
 
 @bp.route("/login/forgot", methods=["GET", "POST"])
 def forgot_password():
-    """Ask for a code to reset a forgotten password (the same answer whether or
-    not the address has an account)."""
+    """Queue every valid address without looking up any account."""
     if request.method == "POST":
         try:
             email = validate_email(request.form.get("email"))
         except ValidationError as err:
             flash(str(err), "error")
-            return render_template("forgot_password.html"), 400
+            return redirect(url_for("auth.forgot_password"))
         nonce = secrets.token_urlsafe(16)          # ties the emailed code to this browser
         session["pending_reset"] = {"email": email, "nonce": nonce}
-        account_service().start_password_reset(email, nonce, request.remote_addr or "")
+        _queue_reset(email, nonce)
         return redirect(url_for("auth.reset_password"))
     return render_template("forgot_password.html")
+
+
+def _queue_reset(email, nonce):
+    enqueue_reset(current_app.extensions.get("password_reset_redis"), current_app.secret_key,
+                  email, nonce, request.remote_addr or "")
 
 
 @bp.route("/login/reset", methods=["GET", "POST"])
@@ -142,21 +201,18 @@ def reset_password():
         return redirect(url_for("auth.forgot_password"))
     if request.method == "POST":
         if request.form.get("resend"):
-            account_service().start_password_reset(pending["email"], pending["nonce"],
-                                                   request.remote_addr or "")
-            flash("If a new code can be sent, it's on its way (at most 3 every 15 minutes).",
-                  "success")
+            _queue_reset(pending["email"], pending["nonce"])
             return redirect(url_for("auth.reset_password"))
         try:
             if request.form.get("password") != request.form.get("confirm_password"):
                 raise ValidationError("Passwords do not match.")
-            account_service().complete_password_reset(
-                pending["email"], request.form.get("code"), pending["nonce"],
-                request.form.get("password"))
+            complete_reset(g.db, current_app.secret_key, current_app.config["BASE_URL"],
+                           pending["email"], pending["nonce"], request.form.get("token"),
+                           request.form.get("password"))
         except ValidationError as err:
             flash(str(err), "error")
             return render_template("reset_password.html", email=pending["email"]), 400
-        session.pop("pending_reset", None)
+        session.clear()
         flash("Your password was changed. Log in with the new one.", "success")
         return redirect(url_for("auth.login"))
     return render_template("reset_password.html", email=pending["email"])

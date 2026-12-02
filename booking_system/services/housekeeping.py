@@ -33,10 +33,12 @@ from ..repositories import (
     FormTokenRepository,
     LoginAttemptRepository,
     NotificationRepository,
+    PasswordResetRepository,
     SettingsRepository,
     UserRepository,
     VerificationCodeRepository,
 )
+from ..security import epoch_ms
 from ..timeutil import institution_now, utc_stamp
 from .accounts import AccountService
 from .booking import BookingService
@@ -126,6 +128,7 @@ class Housekeeping:
                 utc_stamp(now - timedelta(days=30)))
             summary["purged"] += VerificationCodeRepository(self.conn).delete_expired(
                 utc_stamp(now))
+            summary["purged"] += PasswordResetRepository(self.conn).delete_expired(epoch_ms())
             summary["purged"] += FormTokenRepository(self.conn).delete_before(
                 utc_stamp(now - timedelta(days=2)))
             summary["purged"] += EmailRepository(self.conn).delete_sent_before(

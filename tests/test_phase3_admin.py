@@ -266,6 +266,8 @@ def test_narrowing_campus_hours_previews_then_cancels(service, conn, data, stu):
     """Campus hours are for resources booked by opening hours (here equipment)."""
     late = service.create(stu, req(data["gpu"], start="17:00", end="18:00"))
     early = service.create(data["bob"], req(data["gpu"], start="10:00", end="11:00"))
+    for booking_id in (late, early):
+        service.approve(booking_id, data["admin"])
     thursday = THURSDAY.weekday()
     impact = service.set_campus_hours({thursday: ("08:00", "16:00", False)}, data["admin"])
     assert not impact["applied"] and impact["count"] == 1

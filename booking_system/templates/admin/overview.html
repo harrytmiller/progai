@@ -9,7 +9,7 @@
 <p class="flash flash-error"><span><strong>Email is delayed.</strong> {{ mail.waiting }} waiting (oldest {{ mail.oldest_waiting_minutes }} min), {{ mail.retrying }} being retried, {{ mail.failed_last_day }} failed in the last day. People waiting for a code are told it may be slow. See the <a href="{{ url_for('admin.outbox') }}">Outbox</a>.</span></p>
 {% endif %}
 <dl class="rules">
-  <div><dt><a href="{{ url_for('admin.loans') }}">Computer requests waiting</a></dt><dd>{{ counts.pending }}</dd></div>
+  <div><dt><a href="{{ url_for('admin.requests_page') }}">Booking requests waiting</a></dt><dd>{{ counts.pending }}</dd></div>
   <div><dt><a href="{{ url_for('admin.loans') }}">Devices not collected yet</a></dt><dd>{{ counts.uncollected }}</dd></div>
   <div><dt><a href="{{ url_for('admin.loans') }}">Devices out (overdue)</a></dt><dd>{{ counts.out }} ({{ counts.overdue }})</dd></div>
   <div><dt><a href="{{ url_for('admin.appeals', status='pending') }}">Appeals to decide</a></dt><dd>{{ counts.appeals }}</dd></div>

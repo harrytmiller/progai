@@ -80,8 +80,7 @@ def _loan_action(booking_id, action, done):
 @bp.route("/requests")
 def requests_page():
     """Everything waiting for an admin's decision in one place: extra
-    study-room appointments, more devices for staff, computer requests, device
-    loan extensions and no-show appeals."""
+    study-room appointments, specialist equipment, devices, extensions and appeals."""
     pending = BookingRepository(g.db).pending_approvals()
     service = booking_service()
     study, devices = [], []
@@ -97,6 +96,7 @@ def requests_page():
         "admin/requests.html", study=study, devices=devices,
         device_limit=service.device_limit("staff"),
         computers=[b for b in pending if b["booking_type"] == "computer_request"],
+        equipment=[b for b in pending if b["booking_type"] == "equipment_request"],
         extensions=[{"x": x, "b": service.bookings.get(x["booking_id"])}
                     for x in ExtensionRepository(g.db).list("pending")],
         appeals=AppealRepository(g.db).list_with_context("pending"),

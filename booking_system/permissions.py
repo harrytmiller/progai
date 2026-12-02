@@ -29,6 +29,8 @@ department; admins see everything. Students only ever see their own bookings.
 
 import re
 
+from flask import has_request_context
+
 STUDENT = frozenset({"book", "join_waitlist"})
 STAFF = STUDENT | {"view_department_bookings", "mark_attendance", "create_recurring",
                    "view_department_analytics"}
@@ -111,11 +113,15 @@ def is_admin(user):
 
 
 # ------------------------------------------------------------- the checks
+def admin_mfa_pending(user):
+    return is_admin(user) and has_request_context() and not _value(user, "mfa_enabled")
+
+
 def permissions_of(user):
     if not user:
         return frozenset()
     granted = ROLE_PERMISSIONS.get(_value(user, "role"), frozenset())
-    return granted | ADMIN_ONLY if is_admin(user) else granted
+    return granted | ADMIN_ONLY if is_admin(user) and not admin_mfa_pending(user) else granted
 
 
 def can(user, permission):

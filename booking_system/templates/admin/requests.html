@@ -7,7 +7,7 @@
 <section aria-labelledby="study-h">
   <h2 id="study-h">Extra study-room appointments ({{ study|length }})</h2>
   <p class="muted small-text">Students can book study rooms for {{ limits.day // 60 }} hours a day and {{ limits.week // 60 }} hours a week. These are requests for more; the room is held while you decide.</p>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>When</th><th>Room</th><th>Student</th><th>Already that day / week</th><th>Why</th><th><span class="sr">Decide</span></th></tr></thead>
     <tbody>
     {% for row in study %}{% set b = row.b %}
@@ -29,13 +29,13 @@
     <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 
 <section aria-labelledby="dev-h">
   <h2 id="dev-h">More devices for staff ({{ devices|length }})</h2>
   <p class="muted small-text">Staff can have {{ device_limit }} devices at a time (students one, with no requests). These are requests for one more; the unit is held while you decide.</p>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>Collect / return</th><th>Device</th><th>Requested by</th><th>Already has then</th><th>Why</th><th><span class="sr">Decide</span></th></tr></thead>
     <tbody>
     {% for row in devices %}{% set b = row.b %}
@@ -57,17 +57,20 @@
     <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 
-<section aria-labelledby="comp-h">
-  <h2 id="comp-h">Computer requests ({{ computers|length }})</h2>
-  <table class="data">
-    <thead><tr><th>Ref</th><th>Collect / return</th><th>Computer</th><th>Requested by</th><th>Waiting since</th><th><span class="sr">Decide</span></th></tr></thead>
+{% for heading_id, title, when_label, resource_label, requests in [
+   ('comp-h', 'Computer requests', 'Collect / return', 'Computer', computers),
+   ('equipment-h', 'Specialist equipment requests', 'When', 'Equipment', equipment)] %}
+<section aria-labelledby="{{ heading_id }}">
+  <h2 id="{{ heading_id }}">{{ title }} ({{ requests|length }})</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+    <thead><tr><th>Ref</th><th>{{ when_label }}</th><th>{{ resource_label }}</th><th>Requested by</th><th>Waiting since</th><th><span class="sr">Decide</span></th></tr></thead>
     <tbody>
-    {% for b in computers %}
+    {% for b in requests %}
     <tr><td>#{{ b.booking_id }}</td><td>{{ b.booking_date|nice_date }} {{ b.start_time }}<br>{{ b.end_date|nice_date }} {{ b.end_time }}</td>
-      <td>{{ b.resource_name }} <span class="muted">#{{ b.device_number }}</span></td>
+      <td>{{ b.resource_name }} {% if b.device_number %}<span class="muted">#{{ b.device_number }}</span>{% else %}<br><span class="muted">{{ b.reason }}</span>{% endif %}</td>
       <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span>{% if b.request_note %}<br><span class="muted">Over the device limit: {{ b.request_note }}</span>{% endif %}</td>
       <td>{{ b.created_at|local_time }}</td>
       <td class="actions">
@@ -83,13 +86,14 @@
     <tr><td colspan="6" class="muted">Nothing waiting.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
+{% endfor %}
 
 <section aria-labelledby="ext-h">
   <h2 id="ext-h">Device loan extensions ({{ extensions|length }})</h2>
   <p class="muted small-text">Approving moves the loan's return time (or makes it open-ended). It is refused if someone else has booked the unit in the extra time: move their booking to another unit from <a href="{{ url_for('admin.loans') }}">Loans</a> first.</p>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>#</th><th>Loan</th><th>Borrower</th><th>Due back now</th><th>Asked for</th><th>Why</th><th><span class="sr">Decide</span></th></tr></thead>
     <tbody>
     {% for row in extensions %}{% set x, b = row.x, row.b %}
@@ -111,13 +115,13 @@
     <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 
 <section aria-labelledby="appeals-h">
   <h2 id="appeals-h">No-show appeals ({{ appeals|length }})</h2>
   <p class="muted small-text">Approving forgives every counted no-show and lifts the suspension. Rejecting needs a note. <a href="{{ url_for('admin.appeals') }}">All appeals, with decided ones</a>.</p>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>#</th><th>Sent</th><th>Person</th><th>Now</th><th>Reason</th><th><span class="sr">Decide</span></th></tr></thead>
     <tbody>
     {% for a in appeals %}
@@ -138,6 +142,6 @@
     <tr><td colspan="6" class="muted">No appeals waiting.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 {% endblock %}

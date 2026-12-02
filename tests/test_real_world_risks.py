@@ -217,6 +217,7 @@ def test_a_mail_outage_does_not_use_up_the_retries_in_seconds(app, client, conn,
 
     monkeypatch.setattr(mail, "_send_smtp", relay_down)
     app.config["MAIL_BACKEND"] = "smtp"
+    app.config["DELIVER_EMAIL_AFTER_REQUEST"] = True
     repo = EmailRepository(conn)
     first = repo.queue("a@uni.ac.uk", "Your code", "123456", "register_code")
     repo.queue("b@uni.ac.uk", "Subject", "Body")

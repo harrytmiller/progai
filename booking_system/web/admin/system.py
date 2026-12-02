@@ -151,7 +151,6 @@ BOOL_SETTINGS = {
     "checkin_required": "Require check-in (no check-in = no-show)",
     "computer_request_auto_release": "Release computer requests still unanswered when they start",
     "waitlist_enabled": "Waiting list for fully booked times",
-    "require_admin_mfa": "Admins must use two-step sign-in",
     "admin_request_alerts": "Email admins when a request, extension or appeal is waiting",
 }
 

@@ -4,7 +4,7 @@
 
 <section aria-labelledby="pending-h">
   <h2 id="pending-h">Computer requests waiting for approval</h2>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>When</th><th>Device</th><th>Requested by</th><th>Waiting since</th><th><span class="sr">Decide</span></th></tr></thead>
     <tbody>
     {% for b in pending %}
@@ -24,12 +24,12 @@
     <tr><td colspan="6" class="muted">Nothing waiting.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 
 <section aria-labelledby="due-h">
   <h2 id="due-h">Collections today</h2>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>Time</th><th>Device</th><th>Borrower</th><th><span class="sr">Check out</span></th></tr></thead>
     <tbody>
     {% for b in due_today %}
@@ -42,12 +42,12 @@
     <tr><td colspan="5" class="muted">No device collections today.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 
 <section aria-labelledby="unc-h">
   <h2 id="unc-h">Not collected yet</h2>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>Booked for</th><th>Device</th><th>Borrower</th><th>Kept until</th><th><span class="sr">Hold or release</span></th></tr></thead>
     <tbody>
     {% for b in uncollected %}
@@ -59,12 +59,12 @@
     <tr><td colspan="6" class="muted">Every started device booking has been collected.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 
 <section aria-labelledby="out-h">
   <h2 id="out-h">Out on loan</h2>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>Device</th><th>Borrower</th><th>Due back</th><th>Next booking</th><th><span class="sr">Return</span></th></tr></thead>
     <tbody>
     {% for row in out %}{% set b = row.loan %}
@@ -87,7 +87,7 @@
     <tr><td colspan="6" class="muted">No devices are out.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   <p class="hint">An overdue device can't be booked by anyone else until it is marked returned, and admins are emailed once when it holds up the next booking (nothing is cancelled automatically). Days late = whole 24-hour periods after it was due.</p>
 </section>
 {% endblock %}

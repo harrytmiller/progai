@@ -48,8 +48,8 @@ def missed_booking(conn, user_id, room, day="2026-11-10"):
 
 # ============================================================ students, staff, guests
 def test_the_database_is_version_12(conn):
-    assert SCHEMA_VERSION == 12
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+    assert SCHEMA_VERSION >= 12
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
 
 
 def test_a_new_guest_must_be_a_verified_student_or_staff_record(conn, data):
@@ -400,7 +400,7 @@ def test_upgrading_from_v11_keeps_every_row_and_applies_the_new_rules(v11_databa
                    "a suspension reason with no suspension",
                    "an attendance outcome on a cancelled place"):
         assert change in tidied                     # nothing is changed without a word
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 12
+    assert c.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     assert c.execute("PRAGMA foreign_key_check").fetchall() == []
     assert Path(f"{v11_database}.bak-v11").exists()
     ana, old = (UserRepository(c).get(i) for i in (1, 2))

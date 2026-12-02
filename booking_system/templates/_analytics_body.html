@@ -4,11 +4,11 @@
 <section class="viz-card" aria-labelledby="{{ key }}-h">
   <h2 id="{{ key }}-h">{{ title }}</h2>
   {% if note %}<p class="muted small-text">{{ note }}</p>{% endif %}
-  {{ charts[key].svg|safe }}
+  <div class="chart-scroll" role="region" tabindex="0" aria-label="{{ title }} chart">{{ charts[key].svg|safe }}</div>
   {% if charts[key].rows %}
   <details class="viz-table"><summary>Show as a table</summary>
-    <table class="data"><thead><tr>{% for h in charts[key].headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
-    <tbody>{% for row in charts[key].rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data"><thead><tr>{% for h in charts[key].headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in charts[key].rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
   </details>
   {% endif %}
   {{ csv(dataset or key) }}
@@ -72,10 +72,10 @@
   {{ chart('lead_time', 'How far ahead people book') }}
   <section class="viz-card" aria-labelledby="status-h">
     <h2 id="status-h">Outcomes</h2>
-    <table class="data">
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
       <thead><tr><th>Status</th><th>Bookings</th><th>Share</th></tr></thead>
       <tbody>{% for r in report.by_status %}<tr><td><span class="badge status-{{ r.label|lower }}">{{ r.label }}</span></td><td>{{ r.count }}</td><td>{{ '{:.0%}'.format(r.count / s.total) if s.total else '—' }}</td></tr>{% endfor %}</tbody>
-    </table>
+    </table></div>
     {{ csv('by_status') }}
   </section>
 </div>
@@ -84,7 +84,7 @@
   <h2 id="rates-h">Cancellations and no-shows by category</h2>
   <p class="muted small-text">Share of <strong>resolved</strong> bookings in the period (completed or returned, no-show, released, cancelled). Bookings still to come, still out, or waiting for approval are left out, so they can't make the rates look lower. Uncollected device releases are counted once, here, not again as no-shows.</p>
   {% if report.outcomes_by_category %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Category</th><th>Resolved</th><th>Completed</th><th>No-shows</th><th>Uncollected device releases</th><th>User cancellations</th><th>Admin cancellations</th><th>Closure cancellations</th><th>Other</th></tr></thead>
     <tbody>
     {% for r in report.outcomes_by_category %}
@@ -93,7 +93,7 @@
       <td>{{ r.released_other + r.other_cancelled }} <span class="muted small-text">operational releases, system or unrecorded cancellations</span></td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="muted">No resolved bookings in this period.</p>{% endif %}
 </section>
 
@@ -101,10 +101,10 @@
 <section class="panel" aria-labelledby="under-h">
   <h2 id="under-h">Underused resources (last 30 days)</h2>
   <p class="muted small-text">Utilisation = occupied time ÷ available time over the 30 days before today. Rooms and labs: completed or confirmed bookings against opening hours minus closures. Devices: time actually out on loan against the whole period. Resources with no open time are not ranked.</p>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Resource</th><th>Category</th><th>Occupied hours</th><th>Available hours</th><th>Utilisation</th></tr></thead>
     <tbody>{% for u in underused %}<tr><td>{{ u.name }}</td><td>{{ categories.get(u.category, u.category) }}</td><td>{{ '%.1f'|format(u.occupied_minutes / 60) }}</td><td>{{ '%.0f'|format(u.open_minutes / 60) }}</td><td>{{ '{:.1%}'.format(u.utilisation) }}</td></tr>{% endfor %}</tbody>
-  </table>
+  </table></div>
 </section>
 {% endif %}
 

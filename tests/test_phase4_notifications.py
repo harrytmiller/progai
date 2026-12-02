@@ -26,7 +26,7 @@ from booking_system.services.scheduler import run_scheduled_checks
 from .conftest import THURSDAY, TODAY
 from .test_features import FakeSMTP
 
-SMTP = {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mail", "SMTP_PORT": 25,
+SMTP = {"MAIL_BACKEND": "smtp", "SMTP_SECURE": "starttls", "SMTP_HOST": "mail", "SMTP_PORT": 25,
         "MAIL_SENDER": "bookings@uni.example"}
 
 
@@ -121,6 +121,7 @@ def test_every_notification_kind_is_catalogued(conn):
                     if isinstance(value, ast.Constant):
                         assert value.value in NOTIFICATION_TYPES, (path.name, value.value)
     dynamic = {f"{p}_{s}" for p in ("register", "guest", "reset") for s in ("code", "notice")}
+    dynamic.add("login_code")
     dynamic |= {"appeal_approved", "appeal_rejected"}
     assert set(NOTIFICATION_TYPES) - sent - dynamic == set()
 
@@ -268,6 +269,7 @@ def as_user(client, conn, user_id):
     with client.session_transaction() as s:
         s["user_id"] = user_id
         s["session_version"] = UserRepository(conn).get(user_id)["session_version"]
+        s["mfa_verified"] = True
 
 
 # ------------------------------------------------------------------ scheduler

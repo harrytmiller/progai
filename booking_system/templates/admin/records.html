@@ -19,7 +19,7 @@
   <a href="{{ url_for('admin.records', kind=kind) }}" class="small">Reset</a>
 </form>
 
-<table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
   <thead><tr><th>Name</th><th>Email</th><th>{{ 'Student number' if kind == 'student' else 'Staff ID' }}</th><th>{{ 'Course' if kind == 'student' else 'Department' }}</th><th>Role</th><th>Account</th>
     <th><abbr title="Every booking made, any status">Bookings</abbr></th><th><abbr title="Attended, or device returned">Completed</abbr></th><th><abbr title="Confirmed or waiting for approval, not started">Upcoming</abbr></th><th>No-shows</th><th>Restriction</th></tr></thead>
   <tbody>
@@ -37,7 +37,7 @@
   <tr><td colspan="11" class="muted">No records match.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 
 {% if pages > 1 %}
 <nav class="pager" aria-label="Pages">

@@ -1,7 +1,21 @@
 {% extends "base.html" %}
+{% from "_event_details.html" import event_details %}
 {% block title %}My account · Campus Resource Booking{% endblock %}
 {% block content %}
 <h1>My account</h1>
+{% set next_room = upcoming|rejectattr('started')|first %}
+{% set next_event = event_places|first %}
+{% set show_event = next_event and (not next_room or (next_event.booking_date, next_event.start_time) < (next_room.booking_date, next_room.start_time)) %}
+{% set next_item = next_event if show_event else next_room %}
+{% if next_item %}
+<section class="next-booking" aria-label="Next booking">
+  <div><span>{{ 'Next event' if show_event else 'Next booking' }}</span>
+    <h2>{{ (next_item.event_title or next_item.resource_name) if show_event else next_item.resource_name }}</h2></div>
+  <p>{{ next_item.booking_date|nice_date }} · {{ next_item.start_time }}–{{ next_item.end_time }}<br>
+    {{ 'Place confirmed' if show_event else next_item.status }}</p>
+  <a href="{{ '#event-places' if show_event else '#upcoming-h' }}">{{ 'View event' if show_event else 'View booking' }}</a>
+</section>
+{% endif %}
 
 {% if current_user.suspended_until and current_user.suspended_until >= today %}
 <p class="flash flash-error">Your booking access is suspended until {{ current_user.suspended_until|nice_date }}{% if current_user.suspension_reason %} ({{ current_user.suspension_reason }}){% endif %}.</p>
@@ -47,7 +61,7 @@
     <a class="button small" href="{{ url_for('public.book') }}">Book a space</a>
   </div>
   {% if upcoming %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Reason</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>
     {% for b in upcoming %}
@@ -55,7 +69,8 @@
       <td>#{{ b.booking_id }}{% if b.series_id %}<br><span class="muted">series</span>{% endif %}</td>
       <td>{{ b.booking_date|nice_date }}</td>
       <td>{{ b.start_time }}–{% if b.open_ended %}open-ended{% else %}{{ b.end_time }}{% if b.end_date != b.booking_date %}<br><span class="muted">ends {{ b.end_date|nice_date }}</span>{% endif %}{% endif %}</td>
-      <td>{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }} · {{ b.location }}</span></td>
+      <td>{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }} · {{ b.location }}</span>
+        {% if b.booking_type == 'staff_event' %}<br><strong>{{ b.event_title or 'Staff event' }}</strong>{{ event_details(b) }}{% endif %}</td>
       <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}
         {% if b.status_id != 1 %}<br><span class="badge status-{{ b.status_code }}">{{ b.status }}</span>{% endif %}
         {% if b.booking_type == 'staff_event' %}<br><span class="muted">event · {{ b.event_capacity }} places</span>{% endif %}
@@ -86,16 +101,41 @@
     </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}
   <p class="muted">You have no upcoming bookings.</p>
   {% endif %}
 </section>
 
+{% if event_places or event_history %}
+<section id="event-places" aria-labelledby="event-places-h">
+  <h2 id="event-places-h">My event places</h2>
+  {% if event_places %}{% include "_event_places.html" %}
+  {% else %}<p class="muted">You have no upcoming event places. <a href="{{ url_for('public.events') }}">Browse events</a></p>{% endif %}
+  {% if event_history %}
+  <details>
+    <summary>Event place history</summary>
+    <ul class="event-places">
+      {% for event in event_history %}
+      <li><strong>{{ event.event_title or 'Staff event' }}</strong>
+        <div class="muted">{{ event.booking_date|nice_date }} · {{ event.resource_name }}
+          {% if event.status_id == 2 %} · Event cancelled
+          {% elif event.place_status == 'cancelled' %} · Place cancelled
+          {% elif event.outcome %} · {{ event.outcome|replace('_', ' ')|capitalize }}
+          {% endif %}</div>
+        {{ event_details(event) }}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if waitlist %}
 <section aria-labelledby="wl-h">
   <h2 id="wl-h">Waiting list</h2>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Date</th><th>Time</th><th>Space</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>
     {% for w in waitlist %}
@@ -105,7 +145,7 @@
         <button class="secondary small" type="submit">Leave</button></form></td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 {% endif %}
 
@@ -114,7 +154,7 @@
   {% if history %}
   <details {% if history|length <= 5 %}open{% endif %}>
     <summary>{{ history|length }} past or cancelled booking{{ 's' if history|length != 1 }}</summary>
-    <table class="data">
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
       <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Status</th></tr></thead>
       <tbody>
       {% for b in history %}
@@ -122,12 +162,13 @@
         <td>#{{ b.booking_id }}</td>
         <td>{{ b.booking_date|nice_date }}</td>
         <td>{{ b.start_time }}–{{ b.end_time }}</td>
-        <td>{{ b.resource_name }}</td>
+        <td>{{ b.resource_name }}{% if b.booking_type == 'staff_event' %}
+          <br><strong>{{ b.event_title or 'Staff event' }}</strong>{{ event_details(b) }}{% endif %}</td>
         <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td>
       </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
   </details>
   {% else %}
   <p class="muted">No past bookings yet.</p>
@@ -177,7 +218,7 @@
       <button type="submit">Change password</button>
     </form>
     <p class="hint">Changing your password signs out every other device.</p>
-    <p><a href="{{ url_for('account.mfa') }}">Two-step sign-in: {{ 'on' if current_user.mfa_enabled else 'off' }}</a></p>
+    <p><a href="{{ url_for('account.mfa') }}">Sign-in codes · {{ 'Authenticator app' if current_user.mfa_enabled else 'Email' }}</a></p>
   </section>
 </div>
 

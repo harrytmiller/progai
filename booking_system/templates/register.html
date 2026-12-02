@@ -1,7 +1,6 @@
-{% extends "base.html" %}
+{% extends "atlas_auth.html" %}
 {% block title %}Register · Campus Resource Booking{% endblock %}
-{% block main_class %}page tiny{% endblock %}
-{% block content %}
+{% block fields %}
 <h1>Create an account</h1>
 <p class="muted">Use the details on your university record. Your name, course or department are filled in from that record.</p>
 <form method="post" class="stack card">
@@ -18,8 +17,8 @@
   <label><span>Password <span class="hint">10+ characters, letters and numbers; long passphrases welcome</span></span>
     <input type="password" name="password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
   <label>Confirm password<input type="password" name="confirm_password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
-  <label class="check"><input type="checkbox" name="privacy" value="1" {% if form.get('privacy') %}checked{% endif %}>
-    I understand my university ID, name, email and course or department are stored with my bookings and can be seen by the Learning Resources team, as the <a href="/privacy-policy">privacy policy</a> explains, and I accept the <a href="/terms-of-service">terms of service</a>.</label>
+  <label class="check"><input type="checkbox" name="privacy" value="1" {% if form.get('privacy') %}checked{% endif %}><span>
+    I understand my university ID, name, email and course or department are stored with my bookings and can be seen by the Learning Resources team, as the <a href="/privacy-policy">privacy policy</a> explains, and I accept the <a href="/terms-of-service">terms of service</a>.</span></label>
   <button type="submit">Create account</button>
 </form>
 <p class="muted small-text">If your details match your university record, we'll email a 6-digit code to that address to confirm it's yours. Already registered? <a href="{{ url_for('auth.login') }}">Log in</a>.</p>

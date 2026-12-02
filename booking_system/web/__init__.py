@@ -25,10 +25,11 @@ from flask import (
 from .. import codes
 from ..calendar import ics_for
 from ..db import transaction
-from ..permissions import ADMIN_ONLY, can, policy_role
-from ..repositories import FormTokenRepository, SettingsRepository
+from ..permissions import ADMIN_ONLY, admin_mfa_pending, can, policy_role
+from ..repositories import FormTokenRepository
 from ..services import BookingError, BookingService
 from ..services.accounts import AccountService
+from ..timeutil import local_to_utc
 from ..validation import ValidationError
 
 
@@ -77,6 +78,10 @@ def now():
     return current_app.config["CLOCK"]()
 
 
+def authenticator_time():
+    return local_to_utc(now(), current_app.config["INSTITUTION_TZ"]).timestamp()
+
+
 def calendar_response(booking):
     """A booking's .ics file (the caller has checked the person may see it)."""
     body = ics_for(booking, base_url(), now(), current_app.config["INSTITUTION_TZ"])
@@ -106,12 +111,11 @@ def permission_required(permission):
         def wrapped(*args, **kwargs):
             if g.user is None:
                 return redirect(url_for("auth.login", next=request.path))
-            if not can(g.user, permission):
-                abort(403, "You don't have permission to open this page.")
-            if (permission in ADMIN_ONLY and not g.user["mfa_enabled"]
-                    and SettingsRepository(g.db).get_bool("require_admin_mfa")):
+            if permission in ADMIN_ONLY and admin_mfa_pending(g.user):
                 flash("Admins must set up two-step sign-in before using the admin pages.", "error")
                 return redirect(url_for("account.mfa"))
+            if not can(g.user, permission):
+                abort(403, "You don't have permission to open this page.")
             return view(*args, **kwargs)
         return wrapped
     return decorator
@@ -166,9 +170,9 @@ def start_user_session(user):
     session.permanent = True          # expires after PERMANENT_SESSION_LIFETIME
     session["user_id"] = user["user_id"]
     session["session_version"] = user["session_version"]
+    session["mfa_verified"] = True
 
 
-def refresh_session_version(user_id):
+def refresh_session_version():
     """After changing your own password/MFA, keep *this* session logged in."""
-    from ..repositories import UserRepository
-    session["session_version"] = UserRepository(g.db).get(user_id)["session_version"]
+    session["session_version"] = g.user["session_version"] + 1

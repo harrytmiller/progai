@@ -16,7 +16,7 @@ and queues notifications. Anything not listed below is refused with
 | 2 | cancelled | Cancelled | no |
 | 3 | completed | Completed | yes (history) |
 | 4 | no_show | No-show | yes (history) |
-| 5 | pending_approval | Pending approval (computers; requests beyond an allowance) | yes: a request reserves its slot |
+| 5 | pending_approval | Pending approval (computers, specialist equipment, requests beyond an allowance) | yes: a request reserves its slot |
 | 6 | checked_out | Checked out (device) | yes |
 | 7 | returned | Returned (the device's "completed") | yes (history) |
 | 8 | released | Released (device not collected, or released by an admin) | no |
@@ -24,12 +24,12 @@ and queues notifications. Anything not listed below is refused with
 
 `Status.NON_BLOCKING = (2, 8, 9)`. The database overlap triggers use the same list.
 
-## Rooms, labs, classrooms, in-place equipment (`standard`, `staff_private`, `staff_event`)
+## Rooms, labs, classrooms, in-place equipment (`standard`, `staff_private`, `staff_event`, `equipment_request`)
 
 ```
-pending_approval ──► confirmed   (an extra study-room appointment beyond the allowance:
-        │      ├───► rejected     an admin approves or declines it, with a reason)
-        │      └───► cancelled   (the student withdraws it)
+pending_approval ──► confirmed   (an admin approves an equipment or extra study-room request)
+        │      ├───► rejected   (declined by an admin or undecided at the start)
+        │      └───► cancelled   (the requester withdraws it)
 confirmed ──► completed      (checked in and ended; or check-in switched off)
     │   └───► no_show        (no check-in by start + grace; or marked absent)
     └───────► cancelled      (user before start; admin until it ends; closure)
@@ -41,6 +41,7 @@ A room booking may run past midnight (for example 22:00-02:00) only where the re
 open continuously across it: 24:00 on the first day and 00:00 on the next. It ends the next
 day at or before its start time, so it is never longer than 24 hours (schema v6 CHECK).
 Conflicts, availability and person-level clashes are checked on both days.
+When a requester moves a confirmed equipment booking, the new slot returns to pending approval.
 
 ## Devices (`device_loan`, `computer_request`)
 

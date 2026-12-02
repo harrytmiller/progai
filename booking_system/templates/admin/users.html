@@ -8,7 +8,7 @@
     {% for r in ['student', 'staff', 'admin'] %}<option {% if role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
   <button class="small" type="submit">Search</button>
 </form>
-<table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
   <thead><tr><th>Name</th><th>University ID</th><th>Email</th><th>Department / course</th><th>Role</th><th></th></tr></thead>
   <tbody>
   {% for u in rows %}
@@ -44,6 +44,6 @@
   <tr><td colspan="6" class="muted">Nobody matches.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% if rows|length == 200 %}<p class="muted">Showing the first 200 matches. Refine your search to see more.</p>{% endif %}
 {% endblock %}

@@ -69,7 +69,7 @@ from . import (
 bp = Blueprint("public", __name__)
 
 SEARCH_FIELDS = ("date", "start", "duration", "attendees", "type_id", "accessible", "category",
-                 "as", "return_date", "return_time")
+                 "as", "return_date", "return_time", "resource_id")
 GUEST_FIELDS = ("guest_role", "guest_id", "email")
 
 
@@ -81,8 +81,7 @@ def home():
     current = now()
     resources = ResourceRepository(g.db).list(active_only=True)
     window = service.available.day_window(current.date())
-    # The hero shows the product itself: a real search for the next day with
-    # free study rooms at 10:00 (tomorrow, if anything is available then).
+    # Start the availability form on the next day with reading spaces.
     day = current.date() + timedelta(days=1)
     later = service.find_available(day, "10:00", "11:00")
     for ahead in range(2, 8):
@@ -90,7 +89,6 @@ def home():
             break
         day = current.date() + timedelta(days=ahead)
         later = service.find_available(day, "10:00", "11:00")
-    sample = [r for r in later if r["category"] == "study_room" and r["capacity"] >= 2][:3]
     # "Free now": open and not booked or out on loan for the current slot
     slot = settings.get_int("slot_minutes", 30)
     minute = current.hour * 60 + current.minute
@@ -109,7 +107,8 @@ def home():
     return render_template(
         "home.html", resource_count=len(resources),
         type_count=len({r["type_id"] for r in resources}), today_hours=window,
-        sample_day=day, sample=sample, limits=service.limits("student"),
+        sample_day=day, campus_today=current.date(),
+        initial_category="lab_classroom" if g.user and g.user["role"] == "staff" else "study_room", limits=service.limits("student"),
         staff_limits=service.limits("staff"), availability=availability, slot=slot,
         open_now=bool(window) and window[0] <= current.strftime("%H:%M") < window[1],
         later_label=later_label,
@@ -270,6 +269,30 @@ def _specs(resource):
         return {}
 
 
+def _explore_search(args, role):
+    """Translate the homepage interval into the portal's existing search fields."""
+    category = args.get("category", "study_room")
+    params = {"date": args.get("date", ""), "category": category}
+    if role and category not in bookable_categories(role):
+        flash("This category is outside your booking permissions. Choose an eligible resource below.", "info")
+        return redirect(url_for("public.book", date=params["date"]))
+    if not g.user and category in ("study_room", "lab_classroom"):
+        params["as"] = "staff" if category == "lab_classroom" else "student"
+    try:
+        start = parse_time(args.get("start"), "Start time")
+        end = parse_end_time(args.get("until"), "End time")
+        duration = to_minutes(end) - to_minutes(start)
+        if duration <= 0:
+            raise ValidationError("Choose an end time after the start time.")
+        params.update(start=start, duration=duration)
+        if category == DEVICE:
+            params.update(return_date=params["date"], return_time=end, choose_device="1")
+    except ValidationError as err:
+        flash(str(err), "error")
+    anchor = "results-h" if "duration" in params and category != DEVICE else None
+    return redirect(url_for("public.book", **params, _anchor=anchor))
+
+
 @bp.route("/book")
 def book():
     service = booking_service()
@@ -281,6 +304,8 @@ def book():
     search = None
     results, busy, alternatives, errors = [], [], [], []
     args = request.args
+    if args.get("explore") == "1":
+        return _explore_search(args, role)
 
     allowed = bookable_categories(role) if role in ("student", "staff") else ()
     category = args.get("category") if args.get("category") in allowed else None
@@ -297,7 +322,8 @@ def book():
     if day == current.date():  # only offer start times that haven't passed
         starts = [s for s in starts if to_minutes(s) > current.hour * 60 + current.minute]
 
-    if args.get("start") and allowed:
+    choosing_device = device_mode and args.get("choose_device") == "1" and not args.get("type_id")
+    if args.get("start") and allowed and not choosing_device:
         try:
             start = parse_time(args.get("start"), "Start time")
             attendees = parse_int(args.get("attendees") or 1, "Number of people", 1, 500)
@@ -362,6 +388,7 @@ def book():
 
     my_bookings = (BookingRepository(g.db).for_user(g.user["user_id"], current.date().isoformat())
                    if g.user else [])
+    event_places, _ = event_service().my_places(g.user)
     usage = None
     if g.user is not None and role == "student" and category in (None, "study_room"):
         today_used, week_used = service.study_room_usage(g.user["user_id"], day)
@@ -388,8 +415,10 @@ def book():
             if units:
                 collection_days.append((t["name"], day_list(set().union(*units))
                                         if any(units) else "no collection days yet"))
+    guest_search = {key: args[key] for key in (*SEARCH_FIELDS, "choose_device") if key in args}
     return render_template(
-        "book.html",
+        "book.html", student_search={**guest_search, "as": "student"},
+        staff_search={**guest_search, "as": "staff"},
         role=role, allowed=allowed, category=category, device_mode=device_mode,
         types=types, specs=_specs, usage=usage, request_extra=request_extra,
         collection_days=collection_days, device_limit=service.device_limit(policy),
@@ -397,6 +426,7 @@ def book():
         starts=starts, day=day, search=search, results=results, busy=busy,
         alternatives=alternatives, errors=errors, reasons=BOOKING_REASONS,
         my_bookings=my_bookings, today=current.date(),
+        event_places=event_places,
         last_day=current.date() + timedelta(days=limits["max_days"]) if enforce else None,
         loan_days=settings.get_int("max_loan_days", 7),
         args=args, now=current, departments=DepartmentRepository(g.db).list(),
@@ -669,16 +699,20 @@ def reschedule_page(booking, enforce_policy, cancel_url, back_url, guest=False, 
                 end_date, end = end_after(day, start, duration)
             req = BookingRequest(booking["resource_id"], day, start, end,
                                  booking["reason"], booking["attendees"], end_date=end_date)
-            service.reschedule(booking["booking_id"], req, enforce_policy=enforce_policy,
-                               role=role, actor_id=booking["user_id"])
+            moved = service.reschedule(booking["booking_id"], req, enforce_policy=enforce_policy,
+                                       role=role, actor_id=booking["user_id"])
         except ValidationError as err:
             flash(str(err), "error")
         except BookingError as err:
             for problem in err.problems:
                 flash(problem, "error")
         else:
-            flash(f"Booking #{booking['booking_id']} moved to {day:%a %d %b}, "
-                  f"{req.start_time}-{req.end_time}.", "success")
+            if moved["status_id"] == Status.PENDING_APPROVAL:
+                flash("The new equipment time is reserved while an admin reviews your request.",
+                      "success")
+            else:
+                flash(f"Booking #{booking['booking_id']} moved to {day:%a %d %b}, "
+                      f"{req.start_time}-{req.end_time}.", "success")
             return redirect(back_url)
         return redirect(request.full_path.rstrip("?"))    # this page again, on this site
 
@@ -865,4 +899,5 @@ def event_leave(booking_id):
         flash("Your place was given up, so someone else can have it.", "success")
     except BookingError as err:
         flash(str(err), "error")
-    return redirect(url_for("public.events"))
+    return redirect(url_for("account.account", _anchor="event-places")
+                    if request.form.get("next") == "account" else url_for("public.events"))

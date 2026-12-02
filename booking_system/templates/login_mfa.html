@@ -1,13 +1,26 @@
-{% extends "base.html" %}
+{% extends "atlas_auth.html" %}
 {% block title %}Two-step sign-in · Campus Resource Booking{% endblock %}
-{% block main_class %}page tiny{% endblock %}
-{% block content %}
+{% block fields %}
 <h1>Two-step sign-in</h1>
-<p>Open your authenticator app and enter the 6-digit code for Campus Resource Booking.</p>
+{% if authenticator %}
+<p>Enter the 6-digit code from your authenticator app.</p>
+{% else %}
+<p>Enter the 6-digit code emailed to you. This sign-in expires after five minutes.</p>
+{% if mail_to_console %}<p class="small-text muted">In local demo mode, the code appears in the server console.</p>{% endif %}
+{% endif %}
 <form method="post" class="stack card">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Code<input name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required autocomplete="one-time-code" autofocus></label>
-  <button type="submit">Log in</button>
+  <button type="submit">Verify and sign in</button>
 </form>
-<p class="muted small-text">Lost your phone? Contact the Learning Resources team to reset two-step sign-in.</p>
+{% if authenticator %}
+<p class="muted small-text">Lost your phone? Contact the Learning Resources team for help recovering access.</p>
+{% else %}
+<form method="post" class="inline-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="resend" value="1">
+  <button type="submit" class="linklike">Request a new code</button>
+</form>
+{% endif %}
+<p class="small-text"><a href="{{ url_for('auth.login') }}">Start sign-in again</a></p>
 {% endblock %}

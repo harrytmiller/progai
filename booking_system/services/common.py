@@ -228,6 +228,7 @@ def _local_text(moment):
 
 
 DEVICE_TYPES = ("device_loan", "computer_request")
+APPROVAL_TYPES = ("computer_request", "equipment_request")
 DEVICE_CATEGORY = "physical_device"
 # Where availability comes from. Nothing is available until an admin sets it
 # (a new database has no slots, no collection days and every opening day closed):
@@ -298,7 +299,7 @@ def _event_text(booking):
 # returned, released, rejected, cancelled (devices). A device is never a
 # "no-show" or "completed": uncollected it is released (48 h), back it is returned.
 _ROOM_FLOW = {
-    # a request for an extra study-room appointment waits for an admin
+    # equipment and extra study-room requests wait for an admin
     Status.PENDING_APPROVAL: {Status.CONFIRMED, Status.REJECTED, Status.CANCELLED},
     Status.CONFIRMED: {Status.CANCELLED, Status.COMPLETED, Status.NO_SHOW},
 }
@@ -308,7 +309,10 @@ _DEVICE_FLOW = {
     Status.CONFIRMED: {Status.CANCELLED, Status.CHECKED_OUT, Status.RELEASED},
     Status.CHECKED_OUT: {Status.RETURNED},
 }
+_EQUIPMENT_FLOW = {**_ROOM_FLOW, Status.CONFIRMED: _ROOM_FLOW[Status.CONFIRMED]
+                   | {Status.PENDING_APPROVAL}}
 TRANSITIONS = {"standard": _ROOM_FLOW, "staff_private": _ROOM_FLOW, "staff_event": _ROOM_FLOW,
+               "equipment_request": _EQUIPMENT_FLOW,
                "device_loan": _DEVICE_FLOW, "computer_request": _DEVICE_FLOW}
 # Admin corrections of an attendance record (rooms only), audited as such.
 # A cancellation is final: the slot may have gone to someone else, so the

@@ -298,8 +298,7 @@ def test_the_two_step_code_is_rate_limited_too(app, conn, data, clock):
     UserRepository(conn).set_mfa(data["alice"], new_totp_secret(), True)
     c = app.test_client()
     c.post("/login", data={"email": "alice@uni.ac.uk", "password": PASSWORD})
-    for _ in range(4):
-        c.post("/login/mfa", data={"code": "000000"})
+    for _ in range(5):
+        assert c.post("/login/mfa", data={"code": "invalid"}).status_code == 401
     res = c.post("/login", data={"email": "alice@uni.ac.uk", "password": PASSWORD})
-    res = c.post("/login/mfa", data={"code": "000000"}) if res.status_code == 302 else res
     assert res.status_code == 429

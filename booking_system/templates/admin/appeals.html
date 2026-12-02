@@ -7,7 +7,7 @@
   <a href="{{ url_for('admin.appeals', status=value) }}" {% if status == value %}aria-current="page"{% endif %}>{{ name }}</a>
   {% endfor %}
 </nav>
-<table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
   <thead><tr><th>#</th><th>Sent</th><th>Person</th><th>Now</th><th>Reason</th><th>Decision</th><th><span class="sr">Decide</span></th></tr></thead>
   <tbody>
   {% for a in rows %}
@@ -36,5 +36,5 @@
   <tr><td colspan="7" class="muted">No {{ status or '' }} appeals.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% endblock %}

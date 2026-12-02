@@ -39,7 +39,7 @@
   <p class="muted small-text">Leave a day on campus hours, or tick "Own hours" to set different times (for example a lab that opens later, or equipment only available on weekdays).</p>
   <form method="post" action="{{ url_for('admin.resource_hours', resource_id=resource.resource_id) }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <table>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table>
       <thead><tr><th>Day</th><th>Campus hours</th><th>Own hours</th><th>Opens</th><th>Closes</th><th>Closed</th></tr></thead>
       <tbody>
       {% for h in campus_hours %}
@@ -54,7 +54,7 @@
       </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     <button type="submit" class="small">Save resource hours</button>
   </form>
 </section>
@@ -65,7 +65,7 @@
   <h2 id="slots-h">Availability slots</h2>
   <p class="muted small-text">{% if slots %}People book this {{ 'lab or classroom' if resource.category == 'lab_classroom' else 'study room' }} in these slots only: one slot, or back-to-back slots on the same day.{% else %}<strong>No slots set</strong>: it can't be booked until you add some.{% endif %} Slots are between {{ room_hours[0] }} and {{ room_hours[1] }} only; closures still apply. If a change would break upcoming bookings you'll see them first; confirming cancels them and tells the people.</p>
   {% if slots %}
-  <table class="data compact">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data compact">
     <thead><tr><th>Day</th><th>Slots</th></tr></thead>
     <tbody>
     {% for dow in range(7) %}{% set day_slots = slots|selectattr('day_of_week', 'equalto', dow)|list %}
@@ -76,7 +76,7 @@
         {% else %}<span class="muted">none</span>{% endfor %}</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% endif %}
   <form method="post" action="{{ url_for('admin.resource_slots', resource_id=resource.resource_id) }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

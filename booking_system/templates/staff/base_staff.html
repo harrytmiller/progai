@@ -1,13 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Staff · Campus Resource Booking{% endblock %}
-{% block main_class %}page wide{% endblock %}
+{% block main_class %}page workspace{% endblock %}
 {% block content %}
-<nav class="tabs" aria-label="Staff">
+<div class="workspace-grid"><aside class="workspace-rail">
+<details open class="workspace-menu"><summary>Staff navigation</summary>
+<nav class="rail-links" aria-label="Staff">
   {% set ep = request.endpoint %}
   <a href="{{ url_for('staff.index') }}" {% if ep == 'staff.index' %}aria-current="page"{% endif %}>Today's bookings</a>
   <a href="{{ url_for('staff.recurring') }}" {% if ep == 'staff.recurring' %}aria-current="page"{% endif %}>Recurring booking</a>
   <a href="{{ url_for('staff.events') }}" {% if ep == 'staff.events' %}aria-current="page"{% endif %}>Events</a>
   <a href="{{ url_for('staff.analytics') }}" {% if 'analytics' in ep %}aria-current="page"{% endif %}>Analytics</a>
-</nav>
+</nav></details></aside>
+<div class="workspace-body">
 {% block staff %}{% endblock %}
+</div></div>
 {% endblock %}

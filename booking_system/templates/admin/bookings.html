@@ -1,4 +1,5 @@
 {% extends "admin/base_admin.html" %}
+{% from "_event_details.html" import event_details %}
 {% block admin %}
 <div class="row-between">
   <h1>Bookings <span class="muted">({{ total }})</span></h1>
@@ -8,6 +9,7 @@
   </div>
 </div>
 
+<details open class="filter-panel"><summary>Search and filters{% if args.get("q") or args.get("category") or args.get("status_id") or args.get("role") or args.get("type_id") or args.get("resource_id") or args.get("mode") or args.get("department_id") or args.get("from") or args.get("to") %} <span class="badge">Active</span>{% endif %}</summary>
 <form method="get" class="filters card">
   <label>Search<input name="q" value="{{ args.get('q', '') }}" placeholder="Name, email, university ID or #ref"></label>
   <label>Category<select name="category"><option value="">All</option>
@@ -30,9 +32,9 @@
   <label>Sort<select name="sort">{% for value, name in sorts.items() %}<option value="{{ value }}" {% if args.get('sort', 'newest') == value %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
   <button type="submit" class="small">Filter</button>
   <a href="{{ url_for('admin.bookings') }}" class="small">Reset filters</a>
-</form>
+</form></details>
 
-<table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
   <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Booked by</th><th>Dept / course</th><th>Reason</th><th>Status</th><th><span class="sr">Actions</span></th></tr></thead>
   <tbody>
   {% for b in rows %}
@@ -40,7 +42,8 @@
     <td><a href="{{ url_for('admin.edit_booking', booking_id=b.booking_id) }}">#{{ b.booking_id }}</a></td>
     <td>{{ b.booking_date|nice_date }}{% if b.end_date != b.booking_date %}<br><span class="muted">to {{ b.end_date|nice_date }}</span>{% endif %}</td>
     <td>{{ b.start_time }}–{{ b.end_time }}</td>
-    <td>{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }}{% if b.booking_type == 'staff_event' %} · event{% elif b.booking_type == 'staff_private' %} · private{% endif %}</span></td>
+    <td>{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }}{% if b.booking_type == 'staff_private' %} · private{% endif %}</span>
+      {% if b.booking_type == 'staff_event' %}<br><strong>{{ b.event_title or 'Staff event' }}</strong>{{ event_details(b) }}{% endif %}</td>
     <td><a href="{{ url_for('admin.user_record', user_id=b.user_id) }}">{{ b.full_name }}</a>{% if b.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}<br><span class="muted">{{ b.university_id }}</span></td>
     <td>{{ b.user_department or '—' }}<br><span class="muted">{{ b.course or '' }}</span></td>
     <td>{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}</td>
@@ -59,7 +62,7 @@
   <tr><td colspan="9" class="muted">No bookings match these filters.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 
 {% if pages > 1 %}
 <nav class="pager" aria-label="Pages">

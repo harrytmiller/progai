@@ -125,7 +125,7 @@ def test_clash_shows_error_and_suggests_other_times(client, login, data, conn):
 def test_admin_home_is_an_overview(client, login):
     login("admin@uni.ac.uk")
     html = client.get("/admin/").get_data(as_text=True)
-    assert "Overview" in html and "Computer requests waiting" in html
+    assert "Overview" in html and "Booking requests waiting" in html
 
 
 def test_admin_booking_crud(client, login, data, conn):

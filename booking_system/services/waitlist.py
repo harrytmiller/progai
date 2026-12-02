@@ -4,13 +4,14 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from .. import codes
-from ..db import transaction
+from ..db import Status, transaction
 from ..permissions import policy_role
 from ..validation import (
     iso,
     to_minutes,
 )
 from .common import (
+    APPROVAL_TYPES,
     BookingError,
     BookingRequest,
     _starts_at,
@@ -89,13 +90,19 @@ class WaitlistMixin:
             if self.check(user["user_id"], request, enforce_policy=role is not None,
                           role=role or "student"):
                 continue
+            pending = booking_type in APPROVAL_TYPES
             booking_id = self.bookings.create(
                 user["user_id"], request.resource_id, entry["booking_date"], request.start_time,
                 request.end_time, request.reason, request.attendees, created_by=None,
+                status_id=Status.PENDING_APPROVAL if pending else Status.CONFIRMED,
                 booking_type=booking_type,
                 booker_role=user["role"] if user["role"] in ("student", "staff") else None)
             self.waitlist.set_status(entry["waitlist_id"], "booked", booking_id)
             booking = self.bookings.get(booking_id)
+            if pending:
+                self.events.add(booking_id, None, "waitlist_requested", short_slot(booking))
+                self._notify_request_received(booking)
+                continue
             self.events.add(booking_id, None, "waitlist_booked", short_slot(booking))
             self.notifier.notify(user["user_id"], "A space you were waiting for is yours",
                                  f"{booking['resource_name']} became free, so we booked it for "

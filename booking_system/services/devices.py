@@ -317,9 +317,7 @@ class DeviceService:
 
     # ------------------------------------------------ computer requests
     def approve(self, booking_id, actor_id):
-        """Approve a pending request: a computer, an extra study-room appointment
-        or another device. Every hard rule and restriction is checked again: time
-        has passed since it was made."""
+        """Approve a pending booking request, rechecking hard rules and restrictions."""
         with transaction(self.conn), db_errors_as_booking_errors():
             booking = self.core.get_or_fail(booking_id)
             refuse_own(booking["user_id"], actor_id, "request")
@@ -329,6 +327,9 @@ class DeviceService:
             now = self.clock()
             if _ends_at(booking) <= now:
                 raise BookingError("This request's time has passed; decline it instead.",
+                                   codes.INVALID_STATUS_TRANSITION)
+            if booking["booking_type"] == "equipment_request" and _starts_at(booking) <= now:
+                raise BookingError("This equipment request has started. Decline it instead.",
                                    codes.INVALID_STATUS_TRANSITION)
             late = (booking["booking_type"] == "computer_request"
                     and self.settings.get_bool("computer_request_auto_release")

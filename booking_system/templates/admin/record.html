@@ -43,7 +43,7 @@
   <h2 id="stats-h">Bookings ({{ bookings|length }})</h2>
   <p class="muted">{% for name, n in statuses.items() %}{{ name }}: {{ n }}{% if not loop.last %} · {% endif %}{% else %}None yet.{% endfor %}</p>
   {% if bookings %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Resource</th><th>Made as</th><th>Status</th></tr></thead>
     <tbody>
     {% for b in bookings %}
@@ -54,7 +54,7 @@
       <td><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span></td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% endif %}
 </section>
 
@@ -62,7 +62,7 @@
 <section aria-labelledby="att-h">
   <h2 id="att-h">Event places</h2>
   {% if attendance %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Event</th><th>When</th><th>Place</th><th>Attendance</th></tr></thead>
     <tbody>
     {% for a in attendance %}
@@ -71,7 +71,7 @@
       <td>{{ a.status }}</td><td>{{ a.outcome or '—' }}</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="muted">No event places.</p>{% endif %}
 </section>
 {% endif %}
@@ -79,7 +79,7 @@
 <section aria-labelledby="ns-h">
   <h2 id="ns-h">No-show history</h2>
   {% if no_shows %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Recorded</th><th>For</th><th>Reason</th><th>Counts?</th></tr></thead>
     <tbody>
     {% for e in no_shows %}
@@ -89,14 +89,14 @@
       <td>{% if e.forgiven_at %}Forgiven {{ e.forgiven_at|local_time }}{% elif e.voided_at %}Corrected {{ e.voided_at|local_time }}{% else %}Yes{% endif %}</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="muted">None recorded.</p>{% endif %}
 </section>
 
 <section aria-labelledby="ap-h">
   <h2 id="ap-h">Appeals</h2>
   {% if appeals %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>#</th><th>Sent</th><th>Reason</th><th>Decision</th></tr></thead>
     <tbody>
     {% for a in appeals %}
@@ -104,7 +104,7 @@
       <td>{{ a.status }}{% if a.reviewed_at %} · {{ a.reviewer_name or 'an admin' }}, {{ (a.reviewed_at|local_time)[:10] }}{% endif %}{% if a.admin_notes %}<br><span class="muted">{{ a.admin_notes }}</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="muted">No appeals.</p>{% endif %}
 </section>
 {% endblock %}

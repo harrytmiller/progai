@@ -7,7 +7,7 @@
   <p class="muted small-text">Nothing is available until it is set here or on a resource's page. These hours are for specialist equipment and support sessions. Study rooms, labs and classrooms are booked in the slots set on each one's page (between {{ room_hours[0] }} and {{ room_hours[1] }}). Devices are collected and returned {{ desk_hours[0] }}-{{ desk_hours[1] }} on the collection days ticked on each device's page (a new device has none). Closures below apply to everything.</p>
   <form method="post" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <table>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table>
       <thead><tr><th>Day</th><th>Opens</th><th>Closes</th><th>Closed all day</th></tr></thead>
       <tbody>
       {% for h in hours %}
@@ -19,7 +19,7 @@
       </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     <button type="submit">Save opening hours</button>
   </form>
 </section>
@@ -41,7 +41,7 @@
     <button type="submit">Add closure</button>
   </form>
   <h3>Upcoming closures</h3>
-  <table>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table>
     <tbody>
     {% for c in closures %}
     <tr><td>{{ c.closure_date|nice_date }}{% if c.start_time %}<br><span class="muted">{{ c.start_time }}–{{ c.end_time }}</span>{% endif %}</td><td>{{ c.resource_name or 'Whole campus' }}</td><td>{{ c.reason }}</td>
@@ -52,7 +52,7 @@
     <tr><td class="muted">None scheduled.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 </div>
 {% endblock %}

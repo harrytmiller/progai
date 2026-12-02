@@ -266,7 +266,10 @@ def test_the_owner_registers_as_staff_and_is_an_admin(seeded, tmp_path, monkeypa
                                    "email": email, "password": STRONG,
                                    "confirm_password": STRONG, "privacy": "1"})
     client.post("/register/verify", data={"code": code_from_email(conn, email)})
-    assert is_admin(UserRepository(conn).get_by_email(email))
+    owner = UserRepository(conn).get_by_email(email)
+    assert is_admin(owner)
+    assert client.get("/admin/").location == "/account/mfa"
+    client.set_up_authenticator(owner["user_id"], STRONG)
     assert client.get("/admin/").status_code == 200
     conn.close()
 

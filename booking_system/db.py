@@ -35,7 +35,7 @@ from .timeutil import UTC_FORMAT, institution_tz_name
 log = logging.getLogger("booking.db")
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 
 
 class Status:
@@ -67,7 +67,8 @@ class Status:
     UPCOMING = (CONFIRMED, PENDING_APPROVAL)
 
 
-BOOKING_TYPES = ("standard", "staff_private", "staff_event", "device_loan", "computer_request")
+BOOKING_TYPES = ("standard", "staff_private", "staff_event", "device_loan", "computer_request",
+                 "equipment_request")
 
 
 # (name, category, sub_type). The type decides the category; resources copy it.
@@ -127,7 +128,6 @@ DEFAULT_SETTINGS = {
     "retention_days": "730",            # anonymise people inactive this long
     "lockout_threshold": "5",           # failed logins before a temporary lock
     "lockout_minutes": "15",
-    "require_admin_mfa": "0",
     # Device loans: returned at most this many days after the collection day
     # (7: collect on a Monday morning, return by the next Monday evening).
     # Longer loans are extension requests an admin approves.
@@ -671,16 +671,35 @@ def _backfill_v12(conn):
                          f" WHERE \"{column}\" IS NOT NULL AND \"{column}\" NOT GLOB '*Z'")
 
 
+def _backfill_v13(conn):
+    """Retire the old reset flow and remove legacy verification credentials from mail."""
+    conn.execute("UPDATE verification_codes SET used_at = 'superseded', payload = NULL,"
+                 " code_hash = 'retired' WHERE purpose = 'reset'")
+    conn.execute("""UPDATE notification_logs SET body = '', html_body = NULL,
+                    status = CASE WHEN status = 'sent' THEN status ELSE 'failed' END,
+                    last_error = CASE WHEN status = 'sent' THEN NULL
+                                      ELSE 'Legacy verification email retired' END
+                    WHERE notification_type IN ('reset_code', 'register_code', 'guest_code')""")
+
+
+def _backfill_v14(conn):
+    """Classify existing equipment bookings while preserving their status."""
+    conn.execute(
+        "UPDATE bookings SET booking_type = 'equipment_request' WHERE booking_type = 'standard'"
+        " AND resource_id IN (SELECT resource_id FROM resources"
+        " WHERE category = 'specialist_equipment')")
+
+
 BACKFILLS = {4: _backfill_v4, 5: _backfill_v5, 7: _backfill_v7, 9: _backfill_v9,
-             11: _backfill_v11, 12: _backfill_v12}
+             11: _backfill_v11, 12: _backfill_v12, 13: _backfill_v13, 14: _backfill_v14}
 
 # Checks run before an upgrade commits: each must count 0 rows.
 POST_MIGRATION_CHECKS = {
     "bookings whose type does not suit the resource": """
         SELECT COUNT(*) FROM bookings b JOIN resources r ON r.resource_id = b.resource_id
         WHERE NOT ((b.booking_type = 'standard'
-                    AND r.category IN ('study_room', 'lab_classroom', 'support_session',
-                                       'specialist_equipment'))
+                    AND r.category IN ('study_room', 'lab_classroom', 'support_session'))
+                OR (b.booking_type = 'equipment_request' AND r.category = 'specialist_equipment')
                 OR (b.booking_type IN ('staff_private', 'staff_event')
                     AND r.category = 'lab_classroom')
                 OR (b.booking_type = 'device_loan' AND r.category = 'physical_device'

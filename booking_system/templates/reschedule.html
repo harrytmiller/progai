@@ -1,12 +1,17 @@
 {% extends "base.html" %}
+{% from "_event_details.html" import event_details %}
 {% block title %}Booking #{{ booking.booking_id }} · Campus Resource Booking{% endblock %}
 {% block main_class %}page narrow{% endblock %}
 {% block content %}
 {% if new %}
 <div class="card confirm-card">
-  <h1>You're booked</h1>
+  {% if booking.status_id == 5 %}<h1>Request received</h1>{% else %}<h1>You're booked</h1>{% endif %}
+  {% if booking.status_id == 5 %}
+  <p>The slot is held while the Learning Resources team reviews your request. Use the link emailed to <strong>{{ booking.email }}</strong> to check its status or cancel.</p>
+  {% else %}
   <p>We've emailed a confirmation to <strong>{{ booking.email }}</strong> with this page's
     link. It's how you check in, change or cancel this booking without an account, so keep it.</p>
+  {% endif %}
   <p class="token-link"><code id="manage-link">{{ site_url }}{{ url_for('public.manage_booking', token=booking.manage_token) }}</code>
     <button type="button" class="secondary small" data-copy="manage-link">Copy link</button></p>
   {% if registration_open() %}
@@ -18,6 +23,9 @@
 {% endif %}
 
 <dl class="booking-summary card">
+  {% if booking.booking_type == 'staff_event' %}
+  <div><dt>Event</dt><dd><strong>{{ booking.event_title or 'Staff event' }}</strong>{{ event_details(booking) }}</dd></div>
+  {% endif %}
   <div><dt>Space</dt><dd>{{ booking.resource_name }}<br><span class="muted">{{ kind_label(booking) }} · {{ booking.location }}</span></dd></div>
   <div><dt>When</dt><dd>{{ booking.booking_date|nice_date }}<br>{{ booking.start_time }}–{{ booking.end_time }}</dd></div>
   <div><dt>Booked by</dt><dd>{{ booking.full_name }}<br><span class="muted">{{ booking.university_id }}</span></dd></div>
@@ -82,6 +90,7 @@
   {% endif %}
   {% else %}
   <p class="muted">Same space, same reason. Only times when {{ booking.resource_name }} is free are offered.</p>
+  {% if booking.booking_type == 'equipment_request' %}<p class="muted">Changes to equipment bookings require approval for the new time.</p>{% endif %}
   <form method="get" class="inline-form" id="pick">
     <label>Date<input type="date" name="date" value="{{ day.isoformat() }}" min="{{ today.isoformat() }}"
       {% if last_day %}max="{{ last_day.isoformat() }}"{% endif %} data-autosubmit></label>

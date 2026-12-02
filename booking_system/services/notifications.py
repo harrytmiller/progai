@@ -11,6 +11,7 @@ resource and times, and calendar links for a confirmed booking.
 
 from pathlib import Path
 
+from flask import current_app, has_app_context
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..calendar import google_calendar_url, has_calendar
@@ -22,6 +23,7 @@ from ..repositories import (
     SettingsRepository,
     UserRepository,
 )
+from ..security import outbox_cipher
 
 SIGN_OFF = "\nCampus Resource Booking - Learning Resources team\n"
 
@@ -35,7 +37,7 @@ NOTIFICATION_TYPES = {
     "booking_cancelled": "Booking cancelled (by the person or the team)",
     "resource_closure": "Booking cancelled by a closure or availability change",
     "reminder": "Upcoming booking (or event place) reminder",
-    "request_received": "Request received (computer, extra study-room time, another device)",
+    "request_received": "Booking request received",
     "request_approved": "Request approved",
     "request_rejected": "Request declined, or not decided before it started",
     "request_released": "Computer request released unanswered (if switched on)",
@@ -66,10 +68,11 @@ NOTIFICATION_TYPES = {
     "appeal_rejected": "Appeal rejected",
     # accounts and security
     "register_code": "Code to finish registering (OTP)",
+    "login_code": "Two-step sign-in code (OTP)",
     "register_notice": "Registration attempt: details didn't match, or already registered",
     "guest_code": "Code to confirm a guest booking (OTP)",
     "guest_notice": "Guest booking attempt: details didn't match, or has an account",
-    "reset_code": "Password reset code",
+    "password_reset": "Password reset token",
     "account_created": "Account ready (and guest bookings linked)",
     "password_changed": "Password changed or reset",
     "security_notice": "Sign-in paused, password or two-step sign-in changed",
@@ -187,4 +190,9 @@ class Notifier:
     def email(self, address, subject, body, kind="general"):
         """An email to an address that may not belong to an account (codes)."""
         if deliverable(address):
-            self.emails.queue(address, subject, body + "\n" + SIGN_OFF, kind)
+            text = body + "\n" + SIGN_OFF
+            encrypt = (kind.endswith("_code") and has_app_context()
+                       and (kind == "login_code" or current_app.config["MAIL_BACKEND"] == "smtp"))
+            if encrypt:
+                text = outbox_cipher(current_app.secret_key).encrypt(text.encode()).decode()
+            self.emails.queue(address, subject, text, kind, encrypted=encrypt)

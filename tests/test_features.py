@@ -29,8 +29,9 @@ def book(client, resource_id, start="10:00", duration="60", day=THURSDAY, **extr
 
 
 # -------------------------------------------------------------- notifications
-def test_booking_sends_a_notification_and_an_email(client, login, conn, data):
+def test_booking_sends_a_notification_and_an_email(app, client, login, conn, data):
     login("alice@uni.ac.uk")
+    app.config["DELIVER_EMAIL_AFTER_REQUEST"] = True
     book(client, data["room"])
     assert NotificationRepository(conn).unread_count(data["alice"]) == 1
     email = latest_email(conn, "alice@uni.ac.uk")
@@ -40,8 +41,8 @@ def test_booking_sends_a_notification_and_an_email(client, login, conn, data):
 
 def test_a_refused_booking_sends_nothing(client, login, conn, data, service, make_request):
     service.create(data["bob"], make_request(data["room"]))
-    before = conn.execute("SELECT COUNT(*) FROM notification_logs").fetchone()[0]
     login("alice@uni.ac.uk")
+    before = conn.execute("SELECT COUNT(*) FROM notification_logs").fetchone()[0]
     book(client, data["room"])                        # clashes
     assert conn.execute("SELECT COUNT(*) FROM notification_logs").fetchone()[0] == before
 
@@ -75,8 +76,8 @@ class FakeSMTP:
     def __exit__(self, *exc):
         return False
 
-    def starttls(self):
-        pass
+    def starttls(self, *, context):
+        assert context.check_hostname and context.verify_mode
 
     def login(self, user, password):
         pass
@@ -92,7 +93,7 @@ def test_smtp_delivery_and_retry(conn, monkeypatch):
     FakeSMTP.sent, FakeSMTP.fail = [], True
     emails = EmailRepository(conn)
     eid = emails.queue("x@uni.ac.uk", "Subject", "Body")
-    config = {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mail", "SMTP_PORT": 25,
+    config = {"MAIL_BACKEND": "smtp", "SMTP_SECURE": "starttls", "SMTP_HOST": "mail", "SMTP_PORT": 25,
               "MAIL_SENDER": "bookings@uni.example"}
     assert deliver_pending(conn, config) == 0
     row = conn.execute("SELECT * FROM notification_logs WHERE log_id = ?", (eid,)).fetchone()

@@ -8,7 +8,7 @@
     <option value="{{ a }}" {% if action == a %}selected{% endif %}>{{ a|replace('_', ' ') }}</option>{% endfor %}</select></label>
   <noscript><button class="small">Filter</button></noscript>
 </form>
-<table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
   <thead><tr><th>When</th><th>Booking</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
   <tbody>
   {% for e in rows %}
@@ -20,5 +20,5 @@
   <tr><td colspan="5" class="muted">Nothing recorded yet.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% endblock %}

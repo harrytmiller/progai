@@ -213,9 +213,9 @@ def _seed(db_path, today, weeks_back, weeks_ahead, rng_seed):
     # The admin is a member of staff (Learning Resources) like any other; being
     # listed in ADMIN_EMAILS is what gives the account admin access.
     directory.add("staff", "S800000", ADMIN_EMAIL, "Alex Morgan", "Learning Resources")
-    users.create("S800000", "Alex Morgan", ADMIN_EMAIL, hash_password(ADMIN_PASSWORD),
-                 role="staff", department_id=depts.get_or_create("Learning Resources"),
-                 staff_id="S800000", verified_at=verified)
+    admin_id = users.create("S800000", "Alex Morgan", ADMIN_EMAIL, hash_password(ADMIN_PASSWORD),
+                            role="staff", department_id=depts.get_or_create("Learning Resources"),
+                            staff_id="S800000", verified_at=verified)
     directory.add("staff", "S800001", "staff@uni.ac.uk", "Sam Okafor", "WMG")
     staff_id = users.create("S800001", "Sam Okafor", "staff@uni.ac.uk",
                             hash_password(STAFF_PASSWORD), role="staff",
@@ -287,7 +287,7 @@ def _seed(db_path, today, weeks_back, weeks_ahead, rng_seed):
     end_day = today + timedelta(weeks=weeks_ahead)
     with transaction(conn):        # one transaction for the whole run: much faster
         created, skipped = _bookings(conn, service, rng, res, student_ids, keen, start_day,
-                                     end_day, today, staff_ids)
+                                     end_day, today, staff_ids, admin_id)
         _demo_extras(conn, service, res, staff_id, demo_id, today)
         _phase1_extras(conn, res, staff_id, demo_id, student_ids, today)
     conn.close()
@@ -311,7 +311,8 @@ def _add_slots(conn, res):
                 at += 60
 
 
-def _bookings(conn, service, rng, res, student_ids, keen, start_day, end_day, today, staff_ids):
+def _bookings(conn, service, rng, res, student_ids, keen, start_day, end_day, today, staff_ids,
+              admin_id):
     """Booking history. Each person misses at most one booking in the history
     (realistic under the no-show rule: a second missed day suspends booking);
     the demo scenarios add the suspensions on purpose."""
@@ -369,6 +370,9 @@ def _bookings(conn, service, rng, res, student_ids, keen, start_day, end_day, to
             roll = rng.random()
             cancel_rate = 0.20 if rtype == "Group-work space" else 0.10
             booking = service.bookings.get(booking_id)
+            if booking["booking_type"] == "equipment_request" and roll >= cancel_rate:
+                booking = service.transition(booking, Status.CONFIRMED, admin_id,
+                                             "approved for demo data", admin=True)
             if roll < cancel_rate:          # cancelled in advance: replayed the day before
                 before = datetime.combine(min(today, d - timedelta(days=1)), datetime.min.time())
                 BookingService(conn, clock=lambda t=before: t)._cancel(

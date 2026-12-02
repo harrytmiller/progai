@@ -10,8 +10,16 @@ from booking_system.repositories import (
     UserRepository,
 )
 from booking_system.security import totp, verify_totp
+from booking_system.timeutil import local_to_utc
 
-from .conftest import PASSWORD, STRONG, THURSDAY, code_from_email, latest_email
+from .conftest import (
+    PASSWORD,
+    STRONG,
+    THURSDAY,
+    code_from_email,
+    latest_email,
+    login_code,
+)
 
 NEW = {"role": "student", "institutional_id": "3456789", "email": "new@uni.ac.uk",
        "password": STRONG, "confirm_password": STRONG, "privacy": "1"}
@@ -218,7 +226,8 @@ def test_totp_accepts_one_step_of_clock_drift():
 def enable_mfa(client, conn, user_id, clock):
     client.post("/account/mfa/start", data={"password": PASSWORD})
     secret = UserRepository(conn).get(user_id)["mfa_secret"]
-    client.post("/account/mfa/confirm", data={"code": totp(secret, for_time=clock().timestamp())})
+    code = totp(secret, for_time=local_to_utc(clock()).timestamp())
+    client.post("/account/mfa/confirm", data={"code": code})
     return secret
 
 
@@ -227,6 +236,7 @@ def test_mfa_setup_and_login(app, conn, data, clock):
     c.post("/login", data={"email": "alice@uni.ac.uk", "password": PASSWORD})
     secret = enable_mfa(c, conn, data["alice"], clock)
     assert UserRepository(conn).get(data["alice"])["mfa_enabled"] == 1
+    clock.advance(seconds=30)
 
     fresh = app.test_client()
     res = fresh.post("/login", data={"email": "alice@uni.ac.uk", "password": PASSWORD})
@@ -234,13 +244,76 @@ def test_mfa_setup_and_login(app, conn, data, clock):
     assert fresh.get("/account/").status_code == 302                 # not logged in yet
     fresh.post("/login/mfa", data={"code": "000000"})
     assert fresh.get("/account/").status_code == 302
-    fresh.post("/login/mfa", data={"code": totp(secret, for_time=clock().timestamp())})
+    fresh.post("/login/mfa", data={"code": totp(secret, for_time=local_to_utc(clock()).timestamp())})
     assert fresh.get("/account/").status_code == 200
 
 
-def test_admins_can_be_required_to_use_mfa(client, conn, data):
-    SettingsRepository(conn).set("require_admin_mfa", True)
+def test_an_authenticator_code_is_accepted_only_once(app, conn, data, clock):
+    setup = app.test_client()
+    form = {"email": "alice@uni.ac.uk", "password": PASSWORD}
+    setup.post("/login", data=form)
+    secret = enable_mfa(setup, conn, data["alice"], clock)
+    clock.advance(seconds=30)
+    first, second = app.test_client(), app.test_client()
+    for client in (first, second):
+        assert client.post("/login", data=form).location == "/login/mfa"
+    code = totp(secret, for_time=local_to_utc(clock()).timestamp())
+    assert first.post("/login/mfa", data={"code": code}).status_code == 302
+    assert second.post("/login/mfa", data={"code": code}).status_code == 401
+
+
+def test_admins_must_enrol_an_authenticator(client):
+    client.enroll_admin = False
     client.post("/login", data={"email": "admin@uni.ac.uk", "password": PASSWORD})
     res = client.get("/admin/bookings")
     assert res.status_code == 302 and "/account/mfa" in res.headers["Location"]
     assert client.get("/book").status_code == 200        # normal pages still work
+
+
+@pytest.mark.parametrize("email,landing", [
+    ("alice@uni.ac.uk", "/book"), ("staff@uni.ac.uk", "/staff/"),
+    ("admin@uni.ac.uk", "/account/mfa"),
+])
+def test_password_requires_email_otp_before_any_role_gets_a_session(app, conn, email, landing):
+    browser = app.test_client(complete_mfa=False)
+    assert browser.post("/login", data={"email": email, "password": PASSWORD}).location == "/login/mfa"
+    assert browser.get("/account/").location.startswith("/login?")
+    assert browser.get("/login/mfa").headers["Cache-Control"] == "no-store"
+    code = login_code(conn, email, app.secret_key)
+    assert latest_email(conn, email)["encrypted"] == 1
+    assert browser.post("/login/mfa", data={"code": "invalid"}).status_code == 401
+    cookie = browser.get_cookie(app.config["SESSION_COOKIE_NAME"])
+    assert browser.post("/login/mfa", data={"code": code}).location == landing
+    assert browser.get("/account/").status_code == 200
+    if email == "admin@uni.ac.uk":
+        assert browser.get("/admin/bookings").location == "/account/mfa"
+    browser.set_cookie(cookie.key, cookie.value)
+    assert browser.post("/login/mfa", data={"code": code}).status_code == 401
+
+
+def test_password_stage_does_not_reset_failed_mfa_attempts(app):
+    browser = app.test_client(complete_mfa=False)
+    credentials = {"email": "alice@uni.ac.uk", "password": PASSWORD}
+    assert browser.post("/login", data=credentials).location == "/login/mfa"
+    for _ in range(4):
+        assert browser.post("/login/mfa", data={"code": "invalid"}).status_code == 401
+    assert browser.post("/login", data=credentials).location == "/login/mfa"
+    assert browser.post("/login/mfa", data={"code": "invalid"}).status_code == 401
+    assert browser.post("/login/mfa", data={"code": "invalid"}).status_code == 429
+
+
+def test_enrolled_admin_uses_totp_on_later_logins(app, conn, data, clock):
+    setup = app.test_client()
+    credentials = {"email": "admin@uni.ac.uk", "password": PASSWORD}
+    assert setup.post("/login", data=credentials).location == "/admin/bookings"
+    assert setup.post("/account/mfa/disable", data={"password": PASSWORD}).status_code == 403
+    previous_mail = latest_email(conn, credentials["email"])["log_id"]
+    clock.advance(seconds=30)
+    browser = app.test_client(complete_mfa=False)
+    assert browser.post("/login", data=credentials).location == "/login/mfa"
+    assert browser.get("/admin/bookings").location.startswith("/login?")
+    assert latest_email(conn, credentials["email"])["log_id"] == previous_mail
+    secret = UserRepository(conn).get(data["admin"])["mfa_secret"]
+    code = totp(secret, for_time=local_to_utc(clock()).timestamp())
+    assert browser.post("/login/mfa", data={"code": code}).location == "/admin/bookings"
+    assert browser.get("/admin/bookings").status_code == 200

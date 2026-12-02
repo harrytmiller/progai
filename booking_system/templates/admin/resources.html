@@ -8,7 +8,7 @@
 {% for category, label, rows in groups %}
 <section aria-labelledby="cat-{{ category }}">
   <h2 id="cat-{{ category }}">{{ label }} <span class="muted">({{ rows|length }})</span></h2>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Name</th>
       {% if category == 'physical_device' %}<th>Device type</th><th>Unit</th>{% elif category == 'lab_classroom' %}<th>Lab or classroom</th><th>Capacity</th>{% else %}<th>Type</th><th>Capacity</th>{% endif %}
       <th>Location</th><th>Description</th><th>Bookable</th><th>Status</th><th><span class="sr">Edit</span></th></tr></thead>
@@ -29,7 +29,7 @@
     <tr><td colspan="8" class="muted">None yet.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 {% endfor %}
 {% endblock %}

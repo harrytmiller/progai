@@ -1,12 +1,10 @@
 """Deliver queued emails from the outbox, after the change that queued them
 has committed (never inside a booking transaction).
 
-MAIL_BACKEND = "console"  (default) logs each email and marks it sent: good for
-                          a demo, where the code appears in the server window
-                          and on the admin Outbox page.
-MAIL_BACKEND = "smtp"     sends through SMTP_HOST:SMTP_PORT; SMTP_SECURE is
-                          "starttls", "ssl" or "none"; SMTP_USER / SMTP_PASSWORD
-                          log in. Nothing secret is hard-coded.
+MAIL_BACKEND = "console"  (default) displays emails locally and marks them sent.
+MAIL_BACKEND = "smtp"     sends through SMTP_HOST:SMTP_PORT using verified
+                          "starttls" or "ssl". SMTP_USER and SMTP_PASSWORD
+                          configure relay authentication.
 
 Each row goes queued ('pending') -> 'processing' (claimed by one worker with a
 conditional UPDATE, so two workers never send it twice) -> 'sent' (with the
@@ -28,11 +26,18 @@ email may arrive twice. Losing it would be worse.
 
 import logging
 import smtplib
+import ssl
 from email.message import EmailMessage
 from email.utils import make_msgid
 
-from ..repositories import EmailRepository, VerificationCodeRepository
-from ..security import CODE_LIFETIME
+from cryptography.fernet import InvalidToken
+
+from ..repositories import (
+    EmailRepository,
+    PasswordResetRepository,
+    VerificationCodeRepository,
+)
+from ..security import CODE_LIFETIME, epoch_ms, outbox_cipher
 from ..timeutil import institution_now, utc_stamp
 
 log = logging.getLogger("booking.mail")
@@ -58,11 +63,16 @@ def _message(config, email, message_id):
 
 def _send_smtp(config, message):
     secure = (config.get("SMTP_SECURE") or "none").lower()
-    connect = smtplib.SMTP_SSL if secure == "ssl" else smtplib.SMTP
-    with connect(config.get("SMTP_HOST", "localhost"), int(config.get("SMTP_PORT", 25)),
-                 timeout=10) as smtp:
+    if secure not in {"ssl", "starttls"}:
+        raise smtplib.SMTPException("SMTP requires SSL or STARTTLS")
+    host = config.get("SMTP_HOST", "localhost")
+    port = int(config.get("SMTP_PORT", 25))
+    context = ssl.create_default_context()
+    connection = (smtplib.SMTP_SSL(host, port, timeout=10, context=context) if secure == "ssl"
+                  else smtplib.SMTP(host, port, timeout=10))
+    with connection as smtp:
         if secure == "starttls":
-            smtp.starttls()
+            smtp.starttls(context=context)
         if config.get("SMTP_USER"):
             smtp.login(config["SMTP_USER"], config.get("SMTP_PASSWORD") or "")
         smtp.send_message(message)
@@ -81,30 +91,47 @@ def deliver_pending(conn, config):
     domain = (config.get("MAIL_SENDER") or "bookings@uni.example").rpartition("@")[2]
     sent = 0
     codes = VerificationCodeRepository(conn)
+    resets = PasswordResetRepository(conn)
     clock = config.get("CLOCK") or institution_now
     for email in repo.unsent(MAX_ATTEMPTS):
         if not repo.claim(email["email_id"]):
             continue                                  # another worker has it
-        is_code = email["notification_type"].endswith("_code")
-        if is_code and email["age_hours"] > STALE_CODE_HOURS:
+        kind = email["notification_type"]
+        is_code = kind.endswith("_code")
+        if kind == "password_reset" and not resets.mail_is_current(email["email_id"], epoch_ms()):
+            repo.give_up(email["email_id"], "Password reset expired or was revoked")
+            continue
+        stale_hours = 5 / 60 if kind == "login_code" else STALE_CODE_HOURS
+        if is_code and email["age_hours"] > stale_hours:
             repo.give_up(email["email_id"], "not sent: the code was too old to be useful")
             continue
         message_id = make_msgid(domain=domain)
         try:
+            if email["encrypted"]:
+                email = dict(email)
+                email["body"] = outbox_cipher(config["SECRET_KEY"]).decrypt(
+                    email["body"].encode()).decode()
             if backend == "smtp":
                 _send_smtp(config, _message(config, email, message_id))
+            elif is_code or email["encrypted"]:
+                print(f"EMAIL to {email['to_address']} | {email['subject']}\n{email['body']}",
+                      flush=True)
             else:
                 log.info("EMAIL to %s | %s\n%s", email["to_address"], email["subject"],
                          email["body"])
+        except InvalidToken:
+            repo.give_up(email["email_id"], "Unable to decrypt the queued email")
+            continue
         except (OSError, smtplib.SMTPException) as err:
-            repo.mark_failed(email["email_id"], _clean(err))
+            reason = type(err).__name__ if email["encrypted"] else _clean(err)
+            repo.mark_failed(email["email_id"], reason)
             log.warning("Could not send email #%s (%s): %s", email["email_id"],
-                        email["notification_type"], _clean(err))
+                        email["notification_type"], reason)
             if isinstance(err, MESSAGE_REFUSED):
                 continue                  # this message was refused; try the others
             break                         # the relay is down or hanging: stop this pass
         repo.mark_sent(email["email_id"], message_id)
-        if is_code:
+        if is_code and kind != "login_code":
             codes.extend_from(email["to_address"], email["notification_type"][:-len("_code")],
                               utc_stamp(clock() + CODE_LIFETIME))
         sent += 1

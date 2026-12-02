@@ -6,7 +6,9 @@ import secrets
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import click
 from dotenv import load_dotenv
 from flask import Flask, abort, g, request, session
 
@@ -21,9 +23,11 @@ from .repositories import (
     SettingsRepository,
     UserRepository,
 )
+from .secret_file import private_key
 from .services.common import DESK_HOURS, ROOM_HOURS
 from .services.housekeeping import Housekeeping
 from .services.mail import deliver_pending
+from .services.password_reset import redis_client, run_worker
 from .services.scheduler import run_scheduled_checks
 from .timeutil import institution_tz_name, make_clock, utc_stamp, utc_text_to_local
 
@@ -74,16 +78,7 @@ def _secret_key(path):
     in instance/secret_key, so restarting the server doesn't log everyone out."""
     if os.environ.get("SECRET_KEY"):
         return os.environ["SECRET_KEY"]
-    path = Path(path)
-    if path.exists():
-        return path.read_text(encoding="utf-8").strip()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    key = secrets.token_hex(32)
-    # readable by the server's own user only (it signs every session cookie)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(key)
-    return key
+    return private_key(Path(path))
 
 
 def _maybe_housekeep(app):
@@ -115,14 +110,29 @@ def _smtp_secure():
 def _check_production(app):
     """Refuse to start in production with settings that are only safe for a demo."""
     problems = []
-    if not os.environ.get("SECRET_KEY"):
-        problems.append("SECRET_KEY must be set in the environment")
+    key = app.config.get("SECRET_KEY") or os.environ.get("SECRET_KEY") or ""
+    if len(key) < 32 or len(set(key)) < 12:
+        problems.append("SECRET_KEY must be a randomly generated value of at least 32 characters")
     if app.config["MAIL_BACKEND"] != "smtp":
         problems.append("MAIL_BACKEND must be 'smtp' (the console backend only logs emails)")
+    if app.config["SMTP_SECURE"] not in {"ssl", "starttls"}:
+        problems.append("SMTP_SECURE must be ssl or starttls")
     if not app.config["SESSION_COOKIE_SECURE"]:
         problems.append("SESSION_COOKIE_SECURE=1 is required (HTTPS only)")
-    if not (os.environ.get("APP_BASE_URL") or os.environ.get("BASE_URL")):
-        problems.append("APP_BASE_URL must be set (links in emails)")
+    try:
+        base = urlsplit(app.config["BASE_URL"])
+        https = (base.scheme == "https" and base.hostname and base.username is None
+                 and not base.query and not base.fragment and base.port != 0)
+    except ValueError:
+        https = False
+    if not https:
+        problems.append("APP_BASE_URL must be an HTTPS URL")
+    if app.debug or debug_enabled():
+        problems.append("FLASK_DEBUG must be off")
+    if not app.config["CSRF_ENABLED"]:
+        problems.append("CSRF protection must be enabled")
+    if not app.config["RESET_REDIS_URL"]:
+        problems.append("RESET_REDIS_URL must be set for password recovery")
     if problems:
         raise RuntimeError("Unsafe production configuration: " + "; ".join(problems))
 
@@ -160,6 +170,7 @@ def create_app(config=None):
         SMTP_USER=os.environ.get("SMTP_USER"),
         SMTP_PASSWORD=os.environ.get("SMTP_PASSWORD"),
         SMTP_SECURE=_smtp_secure(),
+        RESET_REDIS_URL=os.environ.get("RESET_REDIS_URL", ""),
         # Shown on public pages only when set (never invented): see docs/DEPLOYMENT_GUIDE.md
         SUPPORT_CONTACT=os.environ.get("SUPPORT_CONTACT", "").strip(),
         DATA_CONTROLLER=os.environ.get("DATA_CONTROLLER", "").strip(),
@@ -179,6 +190,7 @@ def create_app(config=None):
     configure_admins(app.config["ADMIN_EMAILS"])
     if app.config["APP_ENV"] == "production":
         _check_production(app)
+        app.config["DELIVER_EMAIL_AFTER_REQUEST"] = False
     if app.config["TRUST_PROXY_HOPS"]:
         from werkzeug.middleware.proxy_fix import ProxyFix
         hops = app.config["TRUST_PROXY_HOPS"]
@@ -187,6 +199,12 @@ def create_app(config=None):
         app.config["CLOCK"] = make_clock(app.config["INSTITUTION_TZ"])
     if not app.config.get("SECRET_KEY"):
         app.config["SECRET_KEY"] = _secret_key(app.config["SECRET_KEY_FILE"])
+    redis_url = app.config["RESET_REDIS_URL"]
+    if redis_url:
+        parsed = urlsplit(redis_url)
+        if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname or parsed.query:
+            raise RuntimeError("RESET_REDIS_URL must be a redis:// or rediss:// URL")
+        app.extensions["password_reset_redis"] = redis_client(redis_url, 0.025)
 
     configure_logging(app)
     if not app.config["ADMIN_EMAILS"]:
@@ -204,30 +222,39 @@ def create_app(config=None):
         request_id_var.set(g.request_id)          # recorded in the audit log
         if request.endpoint == "static":
             return
-        g.db = connect(app.config["DATABASE"])
         g.user = None
+        g.recovery_page = request.endpoint in {"auth.forgot_password", "auth.reset_password"}
+        if g.recovery_page and request.method == "POST" and (
+                request.endpoint == "auth.forgot_password" or request.form.get("resend")):
+            check_csrf()
+            return
+        g.db = connect(app.config["DATABASE"])
         if "user_id" in session:
             user = UserRepository(g.db).get(session["user_id"])
             # A changed password, role or MFA setting bumps session_version,
             # which ends every other session for that person.
-            if (user is None or user["anonymised_at"]
+            if (user is None or user["anonymised_at"] or not session.get("mfa_verified")
                     or session.get("session_version") != user["session_version"]):
                 session.clear()
             else:
                 g.user = user
-        if request.method == "POST" and app.config["CSRF_ENABLED"]:
-            sent = request.form.get("csrf_token", "")
-            if not sent or not secrets.compare_digest(sent, session.get("csrf_token", "")):
-                abort(400, "Your form expired. Go back, refresh the page and try again.")
-        if app.config["HOUSEKEEPING_ON_REQUEST"]:
+        check_csrf()
+        if app.config["HOUSEKEEPING_ON_REQUEST"] and not g.recovery_page:
             _maybe_housekeep(app)
         return
+
+    def check_csrf():
+        if request.method == "POST" and app.config["CSRF_ENABLED"]:
+            sent = request.form.get("csrf_token", "")
+            if (len(sent) != 32 or not sent.isascii()
+                    or not secrets.compare_digest(sent, session.get("csrf_token", ""))):
+                abort(400, "Your form expired. Go back, refresh the page and try again.")
 
     @app.after_request
     def deliver_email(response):
         """Send emails queued by this request (after its transaction committed)."""
         db = g.get("db")
-        if db is not None and app.config["DELIVER_EMAIL_AFTER_REQUEST"]:
+        if db is not None and app.config["DELIVER_EMAIL_AFTER_REQUEST"] and not g.recovery_page:
             try:
                 deliver_pending(db, app.config)
             except Exception:  # never let email break the page
@@ -244,7 +271,7 @@ def create_app(config=None):
         if app.config["SESSION_COOKIE_SECURE"]:     # served over HTTPS: browsers keep to HTTPS
             response.headers.setdefault("Strict-Transport-Security",
                                         "max-age=31536000; includeSubDomains")
-        if g.get("user"):
+        if g.get("user") or g.get("recovery_page") or request.endpoint == "auth.login_mfa":
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
@@ -266,7 +293,8 @@ def create_app(config=None):
             return secrets.token_urlsafe(16)
 
         def registration_open():
-            return SettingsRepository(g.db).get_bool("registration_enabled")
+            return g.get("db") is not None and SettingsRepository(g.db).get_bool(
+                "registration_enabled")
 
         def email_delayed():
             """Mail is backing up (shown where people wait for a code). Global, so
@@ -336,6 +364,14 @@ def create_app(config=None):
         finally:
             db.close()
         print(f"Housekeeping: {summary}, emails sent: {sent}")
+
+    @app.cli.command("password-reset-worker")
+    @click.option("--once", is_flag=True, help="Process one batch and deliver due mail.")
+    def password_reset_worker(once):
+        """Consume password reset requests and deliver queued mail."""
+        if not redis_url:
+            raise click.ClickException("Set RESET_REDIS_URL before starting the worker.")
+        run_worker(redis_client(redis_url, 3), app.config, once=once)
 
     register_admin_commands(app)
 

@@ -1,4 +1,4 @@
-# Database (schema version 12)
+# Database (schema version 14)
 
 SQLite, created and upgraded by `booking_system/db.py` from `booking_system/schema.sql`.
 `PRAGMA user_version` holds the version; an upgrade takes a backup (`bookings.db.bak-vN`),
@@ -129,6 +129,8 @@ on purpose: those tables are a few rows and are never searched from the child si
 ## Version history
 | Version | Change |
 |---|---|
+| 14 | Adds `login` verification codes and the `equipment_request` booking type. Existing specialist equipment bookings are reclassified and keep their status. New requests reserve their slot while awaiting review. |
+| 13 | Password recovery has its own indexed token table. It stores keyed digests and an expiry. Changing a password or email revokes the account's tokens and scrubs the corresponding queued email. The upgrade retires the older reset codes and redacts legacy verification email bodies. Users also track the last accepted MFA time step. |
 | 12 | the database review: new guests always linked to a record; `bookings.booker_role` never empty and checked against the account, guest bookings only by guests; a course on students only; lower-case emails and real suspension dates; cancelled event places with a time and no outcome; no-shows as foreign keys (`booking_id` / `attendee_id`) on the account's own record; student records have a department; every record-keeping timestamp UTC `...Z`. The upgrade fills empty roles from the account, gives linked student records their account's department, converts older timestamps, tidies older rows to the new checks and quarantines a no-show whose booking is gone |
 | 11 | `device_days` (collection days an admin sets per device; the upgrade gives existing devices all seven days, as before); a pending or declined request may now be a device loan with its `request_note` (staff asking for a 4th device); triggers keep slots to rooms and collection days to devices |
 | 10 | availability is only what an admin sets: a new database starts with every opening day closed and no slots; a room's slots must lie within 08:00-20:00 (CHECK). Upgrading keeps any slot outside that in `migration_quarantine` |

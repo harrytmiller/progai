@@ -79,6 +79,40 @@ def test_only_one_of_many_simultaneous_bookings_wins(db_path, clock, data, stude
     assert {r[1] for r in results if r[0] == "refused"} == {codes.BOOKING_CONFLICT}
 
 
+def test_equipment_request_holds_the_slot_until_review(db_path, conn, clock, data, students):
+    results = run_together(db_path, clock, lambda c, i: BookingService(c, clock).create(
+        students[i], req(data["gpu"])), len(students))
+    requests = [r[1] for r in results if r[0] == "ok"]
+    assert len(requests) == 1
+    assert {r[1] for r in results if r[0] == "refused"} == {codes.BOOKING_CONFLICT}
+    service = BookingService(conn, clock)
+    first, = requests
+    assert service.bookings.get(first)["status_id"] == Status.PENDING_APPROVAL
+    service.reject(first, data["admin"], "Maintenance")
+    second = service.create(students[0], req(data["gpu"]))
+    service.approve(second, data["admin"])
+    assert service.bookings.get(second)["status_id"] == Status.CONFIRMED
+
+
+def test_unapproved_equipment_request_expires_at_start(service, clock, data):
+    booking_id = service.create(data["alice"], req(data["gpu"]))
+    clock.now = datetime(2026, 11, 19, 10, 0)
+    assert service.expire_requests() == 1
+    assert service.bookings.get(booking_id)["status_id"] == Status.REJECTED
+
+
+def test_moving_equipment_requests_approval_for_the_new_slot(service, data):
+    booking_id = service.create(data["alice"], req(data["gpu"]))
+    service.approve(booking_id, data["admin"])
+    moved = service.reschedule(booking_id, req(data["gpu"], "11:00", "12:00"),
+                               actor_id=data["alice"])
+    assert (moved["status_id"], moved["start_time"]) == (Status.PENDING_APPROVAL, "11:00")
+    assert service.create(data["bob"], req(data["gpu"]))
+    with pytest.raises(BookingError) as err:
+        service.create(data["bob"], req(data["gpu"], "11:00", "12:00"))
+    assert err.value.code == codes.BOOKING_CONFLICT
+
+
 def test_simultaneous_retries_with_one_key_create_one_booking(db_path, conn, clock, data):
     key = "retry-key-1234567890ab"
     results = run_together(db_path, clock, lambda c, i: BookingService(c, clock).create(

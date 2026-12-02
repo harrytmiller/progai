@@ -18,7 +18,7 @@ from booking_system.permissions import admin_emails
 from booking_system.repositories import UserRepository
 from booking_system.services import BookingRequest
 
-from .conftest import PASSWORD, THURSDAY
+from .conftest import PASSWORD, THURSDAY, BrowserLikeClient
 
 # Values for the URL parameters, so every rule can be turned into a real URL
 PARAMS = {"booking_id": 1, "resource_id": 1, "user_id": 1, "appeal_id": 1, "closure_id": 1,
@@ -45,9 +45,12 @@ def _rules(app, method):
 @pytest.fixture
 def secure_app(db_path, conn, data, clock):
     """The application as deployed: CSRF on (the shared fixture switches it off)."""
-    return create_app({"DATABASE": db_path, "TESTING": True, "CSRF_ENABLED": True,
-                       "CLOCK": clock, "SECRET_KEY": "test", "HOUSEKEEPING_ON_REQUEST": False,
-                       "TEST_CONN": conn})
+    app = create_app({"DATABASE": db_path, "TESTING": True, "CSRF_ENABLED": True,
+                      "CLOCK": clock, "SECRET_KEY": "test", "HOUSEKEEPING_ON_REQUEST": False,
+                      "DELIVER_EMAIL_AFTER_REQUEST": False,
+                      "TEST_CONN": conn})
+    app.test_client_class = BrowserLikeClient
+    return app
 
 
 def _logged_in(app, email):
@@ -305,4 +308,14 @@ def test_a_generated_secret_key_is_private(tmp_path, monkeypatch):
     path = tmp_path / "instance" / "secret_key"
     key = _secret_key(path)
     assert len(key) == 64 and _secret_key(path) == key          # kept across restarts
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        return
+    import win32security
+    descriptor = win32security.GetNamedSecurityInfo(
+        str(path), win32security.SE_FILE_OBJECT,
+        win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION)
+    acl = descriptor.GetSecurityDescriptorDacl()
+    assert descriptor.GetSecurityDescriptorControl()[0] & win32security.SE_DACL_PROTECTED
+    assert acl.GetAceCount() == 1
+    assert acl.GetAce(0)[2] == descriptor.GetSecurityDescriptorOwner()

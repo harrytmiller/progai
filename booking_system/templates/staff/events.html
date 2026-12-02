@@ -1,4 +1,5 @@
 {% extends "staff/base_staff.html" %}
+{% from "_event_details.html" import event_details %}
 {% block staff %}
 <h1>Your events</h1>
 <p class="muted">Book a lab or classroom as an <em>event</em> on the <a href="{{ url_for('public.book') }}">booking page</a>; students then take places from the <a href="{{ url_for('public.events') }}">Events</a> page.</p>
@@ -6,9 +7,10 @@
 <section class="panel">
   <h2>{{ e.event_title or 'Staff event' }} · {{ e.booking_date|nice_date }} {{ e.start_time }}–{{ e.end_time }}</h2>
   <p>{{ e.resource_name }} · {{ e.places_taken }} of {{ e.event_capacity }} places taken · {{ e.reason }} · #{{ e.booking_id }}</p>
+  {{ event_details(e) }}
   {% set going = row.attendees|selectattr('status', 'equalto', 'confirmed')|list %}
   {% if going %}
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Student number</th><th>Name</th><th>Email</th>{% if row.finished %}<th>Attendance</th>{% endif %}</tr></thead>
     <tbody>{% for a in going %}<tr><td class="mono">{{ a.student_number }}</td><td>{{ a.student_name }}</td><td>{{ a.student_email }}</td>
       {% if row.finished %}<td class="actions">{% if a.outcome %}<span class="badge status-{{ 'completed' if a.outcome == 'attended' else 'no_show' }}">{{ a.outcome }}</span>{% endif %}
@@ -18,7 +20,7 @@
           <input type="hidden" name="attended" value="{{ value }}">
           <button class="secondary small" type="submit" aria-label="{{ label }}: {{ a.student_name }}">{{ label }}</button></form>
         {% endfor %}</td>{% endif %}</tr>{% endfor %}</tbody>
-  </table>
+  </table></div>
   {% else %}<p class="muted">No one has signed up yet.</p>{% endif %}
 </section>
 {% else %}

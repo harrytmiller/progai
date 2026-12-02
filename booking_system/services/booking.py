@@ -54,6 +54,7 @@ from ..validation import (
 )
 from .availability import AvailabilityService
 from .common import (  # the shared parts
+    APPROVAL_TYPES,
     DESK_HOURS,
     DEVICE_CATEGORY,
     DEVICE_TYPES,
@@ -147,6 +148,8 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
         """The booking type a resource implies when the person doesn't choose one."""
         if resource["category"] == "physical_device":
             return "computer_request" if resource["sub_type"] == "Computer" else "device_loan"
+        if resource["category"] == "specialist_equipment":
+            return "equipment_request"
         if resource["category"] == "lab_classroom" and booker_role == "staff":
             return "staff_private"
         return "standard"
@@ -165,8 +168,8 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
             return [_p(codes.UNAUTHORISED_BOOKING_TYPE,
                        "Labs and classrooms are booked by staff, privately or as an event "
                        "students can sign up to (see Events).")]
-        fits = {"standard": category in ("study_room", "support_session",
-                                         "specialist_equipment"),
+        fits = {"standard": category in ("study_room", "support_session"),
+                "equipment_request": category == "specialist_equipment",
                 "staff_private": category == "lab_classroom",
                 "staff_event": category == "lab_classroom",
                 "device_loan": category == "physical_device"
@@ -605,7 +608,7 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
             booking_type = request.booking_type or self.default_type(
                 resource, user["role"] if user else role)
             booker_role = user["role"] if user and user["role"] in ("student", "staff") else None
-            pending = booking_type == "computer_request" or extra
+            pending = booking_type in APPROVAL_TYPES or extra
             # A pending request reserves its slot like a booking until an admin
             # decides (released unanswered only if computer_request_auto_release).
             booking_id = self.bookings.create(
@@ -667,8 +670,11 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
                              booking_id=booking["booking_id"])
 
     def _notify_request_received(self, booking):
-        thing = {"computer_request": "computer", "device_loan": "device"}.get(
-            booking["booking_type"], "room")
+        thing, what = {
+            "computer_request": ("computer", "a computer"),
+            "device_loan": ("device", "another device"),
+            "equipment_request": ("equipment", "specialist equipment"),
+        }.get(booking["booking_type"], ("room", "an extra study-room appointment"))
         self.notifier.notify(
             booking["user_id"], f"Request received: {booking['resource_name']}",
             f"We've received your request for {booking['resource_name']} on "
@@ -676,9 +682,6 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
             f"Resources team will approve or decline it; the {thing} is reserved for you "
             "while they do.", self.manage_link(booking), kind="request_received",
             booking_id=booking["booking_id"])
-        what = ("an extra study-room appointment" if booking["booking_type"] == "standard"
-                else "a computer" if booking["booking_type"] == "computer_request"
-                else "another device")
         self.notifier.notify_admins(
             f"Request waiting: {booking['resource_name']}",
             f"{booking['full_name']} asked for {what}: {booking['resource_name']}, "
@@ -718,8 +721,15 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
             actor = actor_id or booking["user_id"]
             self.events.add(booking_id, actor, "rescheduled",
                             f"{short_slot(booking)} -> {short_slot(moved)}")
-            self._notify_moved(booking, moved, by_team=actor != booking["user_id"])
+            if moved["booking_type"] == "equipment_request" and not is_admin and (
+                    moved["resource_id"] != booking["resource_id"]
+                    or short_slot(moved) != short_slot(booking)):
+                moved = self.transition(moved, Status.PENDING_APPROVAL, actor, "slot changed")
+                self._notify_request_received(moved)
+            else:
+                self._notify_moved(booking, moved, by_team=actor != booking["user_id"])
             self._offer_waitlist(booking["resource_id"], booking["booking_date"])
+            return moved
 
     def _notify_moved(self, booking, moved, by_team):
         who = "The Learning Resources team moved" if by_team else "You moved"
@@ -1065,21 +1075,17 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, WaitlistMixin, Seri
         return self.devices.decide_extension(extension_id, actor_id, approve, notes)
 
     def expire_requests(self):
-        """Housekeeping: a request beyond an allowance (an extra study-room
-        appointment, another device) that nobody decided before it started is
-        declined: the room or device is freed, the person told, no penalty.
+        """Decline unanswered equipment and allowance requests at their start.
         (Computer requests wait for a decision unless computer_request_auto_release.)"""
         expired = 0
         for b in self.bookings.unanswered_requests(_local_text(self.clock())):
-            if b["booking_type"] not in ("standard", "device_loan"):
+            if b["booking_type"] not in ("standard", "device_loan", "equipment_request"):
                 continue
             self.transition(b, Status.REJECTED, None, "not decided before it started",
                             system=True)
-            what = ("an extra appointment in" if b["booking_type"] == "standard"
-                    else "another device:")
             self.notifier.notify(b["user_id"], f"Request not decided in time: "
                                  f"{b['resource_name']}",
-                                 f"Your request for {what} {b['resource_name']} "
+                                 f"Your request for {b['resource_name']} "
                                  f"({short_slot(b)}) wasn't decided before it started, so it has "
                                  "been withdrawn. It doesn't count against you.", "/book",
                                  kind="request_rejected", booking_id=b["booking_id"])

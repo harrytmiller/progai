@@ -102,7 +102,7 @@
 
 <section aria-labelledby="bh-h">
   <h2 id="bh-h">Booking history</h2>
-  <table class="data">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Space</th><th>Reason</th><th>Status</th></tr></thead>
     <tbody>
     {% for b in bookings %}
@@ -114,7 +114,7 @@
     <tr><td colspan="6" class="muted">No bookings.</td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 
 {% if waitlist %}

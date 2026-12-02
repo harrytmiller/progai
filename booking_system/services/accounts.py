@@ -26,9 +26,7 @@ import secrets
 
 from .. import codes
 from ..db import transaction
-from ..passwords import hash_password
 from ..permissions import admin_emails, is_admin
-from ..timeutil import utc_stamp
 from ..repositories import (
     AppealRepository,
     AuditRepository,
@@ -47,9 +45,10 @@ from ..security import (
     hash_code,
     lockout_remaining,
     new_code,
+    secret_digest,
 )
-from ..timeutil import institution_now
-from ..validation import ValidationError, validate_password
+from ..timeutil import institution_now, utc_stamp
+from ..validation import ValidationError
 from .booking import BookingError, BookingService
 from .notifications import Notifier
 
@@ -94,14 +93,19 @@ class AccountService:
                        json.dumps(payload) if payload is not None else None, ip_address)
         return True
 
-    def send_code(self, email, purpose, intro, payload=None, ip_address=""):
+    def send_code(self, email, purpose, intro, payload=None, ip_address="", *, signing_key=None):
         code = new_code()
+        digest = hash_code(code, email)
+        if signing_key is not None:
+            digest = secret_digest(signing_key, f"email-code-{purpose}", digest)
         with transaction(self.conn):
-            if not self._record_send(email, purpose, hash_code(code, email), payload, ip_address):
+            if not self._record_send(email, purpose, digest, payload, ip_address):
                 return False
+            expiry = ("Your sign-in expires 5 minutes after you entered your password."
+                      if purpose == "login" else
+                      f"It expires in {int(CODE_LIFETIME.total_seconds() // 60)} minutes.")
             self.notifier.email(email, "Your Campus Resource Booking code",
-                                f"{intro}\n\nYour code is: {code}\n\nIt expires in "
-                                f"{int(CODE_LIFETIME.total_seconds() // 60)} minutes. If you "
+                                f"{intro}\n\nYour code is: {code}\n\n{expiry} If you "
                                 "didn't ask for this, you can ignore this email.",
                                 kind=f"{purpose}_code")
         return True
@@ -116,16 +120,24 @@ class AccountService:
                 return True
         return False
 
-    def verify_code(self, email, purpose, code):
+    def verify_code(self, email, purpose, code, *, signing_key=None, nonce=None):
         """Check `code`. Returns the code row (with its payload); does NOT use it up -
         call consume_code() inside the transaction that acts on it."""
         row = self.codes.active(email, purpose, self._now())
         if row is None:
             raise ValidationError(WRONG_CODE, codes.EMAIL_VERIFICATION_REQUIRED)
+        if nonce is not None:
+            self.payload_for(row, nonce)
         if not self.codes.reserve_attempt(row["code_id"], MAX_CODE_ATTEMPTS):
             raise ValidationError("Too many wrong codes. Request a new code.",
                                   codes.EMAIL_VERIFICATION_REQUIRED)
-        if not code_matches(row["code_hash"], code, email):
+        if signing_key is None:
+            matches = code_matches(row["code_hash"], code, email)
+        else:
+            digest = hash_code((code or "").strip(), email)
+            keyed = secret_digest(signing_key, f"email-code-{purpose}", digest)
+            matches = secrets.compare_digest(row["code_hash"], keyed)
+        if not matches:
             log.warning("Wrong %s code entered (code %s, attempt %s)", purpose, row["code_id"],
                         row["attempts"] + 1)
             raise ValidationError(WRONG_CODE, codes.EMAIL_VERIFICATION_REQUIRED)
@@ -150,43 +162,10 @@ class AccountService:
             raise ValidationError(WRONG_CODE, codes.EMAIL_VERIFICATION_REQUIRED)
         return details
 
-    # ------------------------------------------------------- password reset
+    # ------------------------------------------------------ account status
     def _can_log_in(self, user):
         return (user is not None and not user["is_guest"] and not user["anonymised_at"]
                 and user["password_hash"])
-
-    def start_password_reset(self, email, nonce, ip_address=""):
-        """Email a code to an account that can log in; send nothing otherwise.
-        The page says the same either way, so it can't be used to find out who
-        has an account. The usual limits apply (codes per address and client)."""
-        if not self._can_log_in(self.users.get_by_email(email)):
-            log.info("Password reset asked for an address with no account")
-            return False
-        return self.send_code(email, "reset", "Use this code to choose a new password for "
-                              "your Campus Resource Booking account.",
-                              payload={"nonce": nonce}, ip_address=ip_address)
-
-    def complete_password_reset(self, email, code, nonce, new_password):
-        """A right code (from the same browser) sets the new password, ends every
-        other session and clears failed logins. Two-step sign-in, if on, stays on."""
-        password = validate_password(new_password, email)
-        row = self.verify_code(email, "reset", code)
-        self.payload_for(row, nonce)
-        with transaction(self.conn):
-            self.consume_code(row["code_id"])
-            user = self.users.get_by_email(email)
-            if not self._can_log_in(user):
-                raise ValidationError(WRONG_CODE, codes.EMAIL_VERIFICATION_REQUIRED)
-            self.users.set_password_hash(user["user_id"], hash_password(password))
-            self.attempts.delete_for_email(email)
-            self.audit.add("password_reset", "user", user["user_id"], user["user_id"], {})
-            self.notifier.notify(user["user_id"], "Your password was changed",
-                                 "The password for your Campus Resource Booking account was "
-                                 "reset with a code sent to this address, and every other "
-                                 "session was logged out. If this wasn't you, contact the "
-                                 "Learning Resources team straight away.", "/login",
-                                 kind="password_changed")
-        return user["user_id"]
 
     # ------------------------------------------------------- identity
     def directory_match(self, role, institutional_id, email):

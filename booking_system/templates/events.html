@@ -1,17 +1,18 @@
 {% extends "base.html" %}
+{% from "_event_details.html" import event_details %}
 {% block title %}Events · Campus Resource Booking{% endblock %}
 {% block content %}
 <h1>Events</h1>
 <p class="muted">Sessions run by staff in labs and classrooms. Students with an account linked to their university record can take a place; places are first come, first served.</p>
 {% if rows %}
-<table class="data">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
   <thead><tr><th>Date</th><th>Time</th><th>Where</th><th>Run by</th><th>Places left</th><th><span class="sr">Actions</span></th></tr></thead>
   <tbody>
   {% for row in rows %}{% set e = row.event %}
   <tr>
     <td>{{ e.booking_date|nice_date }}</td>
     <td>{{ e.start_time }}–{{ e.end_time }}</td>
-    <td><strong>{{ e.event_title or 'Staff event' }}</strong>{% if e.event_description %}<br><span class="muted">{{ e.event_description }}</span>{% endif %}<br>{{ e.resource_name }} · <span class="muted">{{ e.location }}</span></td>
+    <td><strong>{{ e.event_title or 'Staff event' }}</strong><br>{{ e.resource_name }} · <span class="muted">{{ e.location }}</span>{{ event_details(e) }}</td>
     <td>{{ e.full_name }}<br><span class="muted">{{ e.reason }}</span></td>
     <td>{{ row.places_left }} of {{ e.event_capacity }}</td>
     <td class="actions">
@@ -32,7 +33,7 @@
   </tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% else %}
 <p class="muted">No upcoming events.</p>
 {% endif %}

@@ -29,14 +29,16 @@ from ..repositories import (
     UserRepository,
     WaitlistRepository,
 )
-from ..security import new_totp_secret, provisioning_uri, verify_totp
+from ..security import matching_totp_step, new_totp_secret, provisioning_uri
 from ..services import BookingError
 from ..validation import ValidationError, parse_id_in, validate_name, validate_password
 from . import (
     account_service,
     appeal_service,
+    authenticator_time,
     booking_service,
     calendar_response,
+    event_service,
     login_required,
     now,
     refresh_session_version,
@@ -77,8 +79,10 @@ def account():
     for b in upcoming:
         if b["device"]:
             b["extensions"] = extensions.for_booking(b["booking_id"])
+    event_places, event_history = event_service().my_places(g.user)
     return render_template(
         "account.html", upcoming=upcoming, history=history, record=record, appeals=appeals,
+        event_places=event_places, event_history=event_history,
         departments=DepartmentRepository(g.db).list(), today=today,
         no_shows=service.no_show_status(g.user["user_id"]),
         waitlist=[w for w in WaitlistRepository(g.db).for_user(g.user["user_id"])
@@ -159,8 +163,11 @@ def change_password():
     except ValidationError as err:
         flash(str(err), "error")
     else:
-        UserRepository(g.db).set_password_hash(g.user["user_id"], hash_password(new))
-        refresh_session_version(g.user["user_id"])
+        if not UserRepository(g.db).set_password_hash(
+                g.user["user_id"], hash_password(new), g.user["session_version"]):
+            session.clear()
+            return redirect(url_for("auth.login"))
+        refresh_session_version()
         account_service().security_notice(g.user["user_id"], "Your password was changed",
                                           "The password for your Campus Resource Booking "
                                           "account was changed, and any other devices signed "
@@ -177,6 +184,7 @@ def mfa():
     user = g.user
     secret = user["mfa_secret"] if not user["mfa_enabled"] else None
     return render_template("mfa.html", enabled=bool(user["mfa_enabled"]), secret=secret,
+                           admin_account=is_admin(user),
                            uri=provisioning_uri(secret, user["email"]) if secret else None)
 
 
@@ -188,7 +196,8 @@ def mfa_start():
     if not verify_password(g.user["password_hash"], request.form.get("password") or "")[0]:
         flash("Enter your password to set up two-step sign-in.", "error")
         return redirect(url_for("account.mfa"))
-    UserRepository(g.db).set_pending_mfa_secret(g.user["user_id"], new_totp_secret())
+    UserRepository(g.db).set_pending_mfa_secret(g.user["user_id"], new_totp_secret(),
+                                               g.user["session_version"])
     return redirect(url_for("account.mfa"))
 
 
@@ -196,33 +205,35 @@ def mfa_start():
 @login_required
 def mfa_confirm():
     secret = g.user["mfa_secret"]
-    if not secret or not verify_totp(secret, request.form.get("code"),
-                                     for_time=now().timestamp()):
+    step = matching_totp_step(secret, request.form.get("code"), for_time=authenticator_time())
+    if step is None or not UserRepository(g.db).confirm_mfa(
+            g.user["user_id"], secret, g.user["session_version"], step):
         flash("That code didn't match. Check the time on your phone and try the current code.",
               "error")
         return redirect(url_for("account.mfa"))
-    UserRepository(g.db).set_mfa(g.user["user_id"], secret, True)
-    refresh_session_version(g.user["user_id"])
-    account_service().security_notice(g.user["user_id"], "Two-step sign-in is on",
-                                      "Two-step sign-in was turned on for your account: "
-                                      "signing in now needs a code from your authenticator "
-                                      "app.")
-    flash("Two-step sign-in is on. You'll be asked for a code each time you log in.", "success")
-    return redirect(url_for("account.account"))
+    refresh_session_version()
+    account_service().security_notice(g.user["user_id"], "Authenticator enabled",
+                                      "Signing in now requires a code from your authenticator app.")
+    flash("Authenticator enabled. Use it to get a code each time you log in.", "success")
+    return redirect(url_for("admin.bookings" if is_admin(g.user) else "account.account"))
 
 
 @bp.route("/mfa/disable", methods=["POST"])
 @login_required
 def mfa_disable():
+    if is_admin(g.user):
+        abort(403)
     if not verify_password(g.user["password_hash"], request.form.get("password") or "")[0]:
-        flash("Enter your password to turn off two-step sign-in.", "error")
+        flash("Enter your password to switch to emailed codes.", "error")
         return redirect(url_for("account.mfa"))
-    UserRepository(g.db).set_mfa(g.user["user_id"], None, False)
-    refresh_session_version(g.user["user_id"])
-    account_service().security_notice(g.user["user_id"], "Two-step sign-in is off",
-                                      "Two-step sign-in was turned off for your account: "
-                                      "signing in now needs only your password.")
-    flash("Two-step sign-in is off.", "success")
+    if not UserRepository(g.db).set_mfa(
+            g.user["user_id"], None, False, g.user["session_version"]):
+        session.clear()
+        return redirect(url_for("auth.login"))
+    refresh_session_version()
+    account_service().security_notice(g.user["user_id"], "Switched to emailed sign-in codes",
+                                      "Signing in now requires a password and an emailed code.")
+    flash("Switched to emailed sign-in codes.", "success")
     return redirect(url_for("account.account"))
 
 
