@@ -148,22 +148,47 @@
     {% if current_user and current_user.role == 'staff' and results|selectattr('category', 'equalto', 'lab_classroom')|list %}
     <fieldset class="choice" data-booking-kind>
       <legend>Kind of booking <span class="hint">labs and classrooms only; you can also turn a private booking into an event later</span></legend>
-      <label class="check"><input type="radio" name="booking_type" value="" checked> Private (staff use)</label>
-      <label class="check"><input type="radio" name="booking_type" value="staff_event"> Event students can sign up to</label>
+
+      <label class="check">
+        <input type="radio" name="booking_type" value=""
+               {% if booking_form.get('booking_type') != 'staff_event' %}checked{% endif %}>
+        Private (staff use)
+      </label>
+
+      <label class="check">
+        <input type="radio" name="booking_type" value="staff_event"
+               {% if booking_form.get('booking_type') == 'staff_event' %}checked{% endif %}>
+        Event students can sign up to
+      </label>
+
       <div class="stack" data-event-fields>
-      <label><span>Places at the event <span class="hint">events only; fewer than the room holds, as you are there too</span></span>
-        <input type="number" name="event_capacity" min="1" max="500" inputmode="numeric"></label>
-      <label><span>Event title <span class="hint">events only; students see it</span></span>
-        <input name="event_title" maxlength="120"></label>
-      <label><span>What the event is about <span class="hint">optional</span></span>
-        <textarea name="event_description" maxlength="2000" rows="3"></textarea></label>
+        <label>
+          <span>Places at the event <span class="hint">events only; fewer than the room holds, as you are there too</span></span>
+          <input type="number" name="event_capacity" min="1" max="500"
+                 inputmode="numeric"
+                 value="{{ booking_form.get('event_capacity', '') }}">
+        </label>
+
+        <label>
+          <span>Event title <span class="hint">events only; students see it</span></span>
+          <input name="event_title" maxlength="120"
+                 value="{{ booking_form.get('event_title', '') }}">
+        </label>
+
+        <label>
+          <span>What the event is about <span class="hint">optional</span></span>
+          <textarea name="event_description" maxlength="2000" rows="3">{{ booking_form.get('event_description', '') }}</textarea>
+        </label>
       </div>
     </fieldset>
     {% endif %}
     <label>Reason for booking
       <select name="reason" required>
         <option value="">Choose…</option>
-        {% for reason in reasons %}<option>{{ reason }}</option>{% endfor %}
+        {% for reason in reasons %}
+        <option value="{{ reason }}"
+                {% if booking_form.get('reason', args.get('reason', '')) == reason %}selected{% endif %}>{{ reason }}</option>
+        {% endfor %}
       </select></label>
     {% if not current_user %}
     <fieldset class="guest-details">

@@ -43,7 +43,7 @@
 
   document.addEventListener('submit', function (event) {
     var form = event.target;
-    var message = form.getAttribute('data-confirm');
+    var message = event.submitter?.getAttribute('data-confirm') || form.getAttribute('data-confirm');
     if (message && !form.dataset.confirmed) {
       if (dialog && typeof dialog.showModal === 'function') {
         event.preventDefault();
@@ -127,8 +127,14 @@
     kind.hidden = !isLab;
     kind.disabled = !isLab;
     if (!isLab) kind.querySelector('input[name=booking_type][value=""]').checked = true;
-    kind.querySelector('[data-event-fields]').hidden =
-      !isLab || !kind.querySelector('input[value=staff_event]').checked;
+        var eventFields = kind.querySelector('[data-event-fields]');
+        var isEvent = isLab && kind.querySelector('input[value=staff_event]').checked;
+
+        eventFields.hidden = !isEvent;
+
+        eventFields.querySelectorAll('input, select, textarea').forEach(function (field) {
+          field.disabled = !isEvent;
+    });
   };
   syncBookingForm();
 

@@ -711,6 +711,18 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, SeriesMixin):
                                   exclude_id=booking_id, role=role)
             if problems:
                 raise BookingError(problems)
+
+            # Keep existing sign-ups when the booking slot has not changed.
+            slot_unchanged = (
+                request.resource_id == booking["resource_id"]
+                and iso(request.booking_date) == booking["booking_date"]
+                and iso(request.end_date) == booking["end_date"]
+                and request.start_time == booking["start_time"]
+                and request.end_time == booking["end_time"]
+            )
+            if slot_unchanged:
+                return booking
+
             self._move(booking, request)
             moved = self.bookings.get(booking_id)
             actor = actor_id or booking["user_id"]
