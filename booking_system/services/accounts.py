@@ -23,6 +23,7 @@ is stored with the code in the database, not in the browser's cookie.
 import json
 import logging
 import secrets
+from datetime import timedelta
 
 from .. import codes
 from ..db import transaction
@@ -47,7 +48,7 @@ from ..security import (
     new_code,
     secret_digest,
 )
-from ..timeutil import institution_now, utc_stamp
+from ..timeutil import UTC_FORMAT, institution_now, parse_utc, utc_stamp
 from ..validation import ValidationError
 from .booking import BookingError, BookingService
 from .notifications import Notifier
@@ -276,19 +277,58 @@ class AccountService:
         row = self.verify_code(email, "register", code)
         details = self.payload_for(row, nonce)
         role, institutional_id = details["role"], details["institutional_id"]
+        return self._activate_account(row, role, institutional_id, email, details["password_hash"])
+
+    def send_invitation(self, role, institutional_id, signing_key, activation_url, actor_id):
         with transaction(self.conn):
+            record = self.directory.get(role, institutional_id)
+            if record is None:
+                raise ValidationError("That university record no longer exists.")
+            email = record["email"]
+            self._identity_record(role, institutional_id, email)
+            conflict = self.users.get_by_university_id(institutional_id)
+            if conflict and (conflict["role"], conflict["email"]) != (role, email):
+                raise ValidationError("That university ID is already used by another account.")
+            now = self._now()
+            issued_at = parse_utc(now)
+            since = (issued_at - CODE_LIFETIME).strftime(UTC_FORMAT)
+            if self.codes.sent_since(email, "invite", since) >= MAX_CODES_PER_WINDOW:
+                raise ValidationError("Too many invitations were sent recently. Try again later.")
+            code = new_code()
+            digest = secret_digest(signing_key, "email-code-invite", hash_code(code, email))
+            expires = (issued_at + timedelta(hours=24)).strftime(UTC_FORMAT)
+            payload = json.dumps({"role": role, "institutional_id": institutional_id})
+            self.codes.add(email, "invite", digest, expires, now, payload)
+            self.notifier.email(
+                email, "Your Campus Resource Booking invitation",
+                f"Open this page to create your account:\n{activation_url}\n\n"
+                f"Enter your university email address and this code: {code}\n\n"
+                "Use the latest code. It expires in 24 hours.", kind="invite_code")
+            self.audit.add("invitation_sent", "directory", institutional_id, actor_id,
+                           {"role": role})
+
+    def accept_invitation(self, email, code, signing_key, password_hash):
+        row = self.verify_code(email, "invite", code, signing_key=signing_key)
+        details = json.loads(row["payload"])
+        return self._activate_account(row, details["role"], details["institutional_id"],
+                                      email, password_hash)
+
+    def _activate_account(self, row, role, institutional_id, email, password_hash):
+        with transaction(self.conn):
+            if row["expires_at"] <= self._now():
+                raise ValidationError(WRONG_CODE)
             self.consume_code(row["code_id"])         # first: parallel attempts stop here
             record, existing = self._identity_record(role, institutional_id, email)
             profile = self._profile_from(role, record)
             if existing is not None:
                 user_id = existing["user_id"]
-                self.users.upgrade_guest(user_id, profile["full_name"], details["password_hash"],
+                self.users.upgrade_guest(user_id, profile["full_name"], password_hash,
                                          profile["department_id"], profile["course"])
                 linked = self.users.booking_count(user_id)
             else:
                 user_id = self.users.create(
                     institutional_id, profile["full_name"], record["email"],
-                    details["password_hash"], role=role, department_id=profile["department_id"],
+                    password_hash, role=role, department_id=profile["department_id"],
                     course=profile["course"],
                     student_number=institutional_id if role == "student" else None,
                     staff_id=institutional_id if role == "staff" else None,

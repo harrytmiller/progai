@@ -21,6 +21,7 @@ h1 {line-height:1.04}
 .topbar nav > a,.topbar nav .linklike,.topbar nav > a[aria-current=page],.topbar nav > a:hover {color:var(--ivory);font-size:clamp(.95rem,1.25vw,1.25rem)}
 .topbar nav > a::after {background:currentColor}
 .topbar nav > a.nav-cta,.topbar nav > .nav-cta.quiet {background:transparent;color:var(--ivory);border:1px solid #cbbbc0;padding-inline:19px}
+.topbar nav > a.nav-cta.quiet:hover,.topbar nav > a.nav-cta.quiet[aria-current="page"] {color:var(--amber);border-color:currentColor}
 .topbar:has(form.inline) nav {gap:clamp(8px,1.25vw,24px)}
 .topbar:has(form.inline) nav > a,.topbar nav .linklike {font-size:1rem}
 .topbar .nav-toggle {color:var(--ivory);border-color:#897681}
@@ -180,6 +181,9 @@ table.data td:nth-child(-n+3) {white-space:normal}
 .viz-cell-1 {fill:#e2ced1}.viz-cell-2 {fill:#ceaeb9}.viz-cell-3 {fill:#b48b9c}.viz-cell-4 {fill:#976e83}
 .confirm-dialog {max-width:min(30rem,calc(100% - 32px));padding:28px;color:var(--ink);background:var(--bg);border:1px solid var(--line-strong);border-radius:4px}
 .confirm-dialog h2 {margin:0 0 12px}.confirm-dialog::backdrop {background:#1a0d16a6}
+.confirm-heading,.flash.flash-dismissible {display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dismiss-button {flex:none}
+html:not(.js) [data-dismiss-flash] {display:none}
 .confirm-dialog[open],.results:has(input:checked) ~ [data-booking-kind]:not([hidden]) {animation:settle-in .2s ease-out}
 @keyframes settle-in {from{opacity:.7;translate:0 3px}to{opacity:1;translate:none}}
 :where(.card,.panel,.stats,.filters) + .table-wrap {margin-top:16px}

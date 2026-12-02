@@ -5,6 +5,7 @@ import sqlite3
 
 from flask import (
     abort,
+    current_app,
     flash,
     g,
     redirect,
@@ -94,6 +95,23 @@ def record_detail(kind, key):
         else [],
         no_shows=NoShowRepository(g.db).history(user["user_id"] if user else None, kind, key),
         appeals=AppealRepository(g.db).for_identity(kind, key))
+
+
+@bp.route("/records/<kind>/<key>/invite", methods=["POST"])
+def invite_record(kind, key):
+    if kind not in DirectoryRepository.TABLES or not current_app.config["ADMIN_USER_INVITES_ENABLED"]:
+        abort(404)
+    if DirectoryRepository(g.db).get(kind, key) is None:
+        abort(404)
+    activation_url = current_app.config["BASE_URL"].rstrip("/") + url_for("auth.accept_invitation")
+    try:
+        account_service().send_invitation(kind, key, current_app.secret_key, activation_url,
+                                          g.user["user_id"])
+    except ValidationError as err:
+        flash(str(err), "error")
+    else:
+        flash("Invitation queued for delivery.", "success")
+    return redirect(url_for("admin.record_detail", kind=kind, key=key))
 
 
 @bp.route("/records/<kind>/<key>/restriction", methods=["POST"])

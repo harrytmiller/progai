@@ -55,7 +55,10 @@
       {% if messages %}
         <div class="flashes" role="status">
           {% for category, message in messages %}
-            <p class="flash flash-{{ category }}">{{ message }}</p>
+            <div class="flash flash-{{ category }} flash-dismissible">
+              <span>{{ message }}</span>
+              <button type="button" class="secondary small dismiss-button" data-dismiss-flash aria-label="Dismiss message">&times;</button>
+            </div>
           {% endfor %}
         </div>
       {% endif %}
@@ -63,9 +66,13 @@
     {% block content %}{% endblock %}
   </main>
   <dialog class="confirm-dialog" aria-labelledby="confirm-title">
-    <form method="dialog"><h2 id="confirm-title">Confirm this action</h2>
+    <form method="dialog">
+      <div class="confirm-heading">
+        <h2 id="confirm-title">Confirm this action</h2>
+        <button type="submit" value="cancel" class="secondary small dismiss-button" aria-label="Close confirmation">&times;</button>
+      </div>
       <p data-confirm-message></p>
-      <div class="actions"><button value="cancel" class="secondary" autofocus>Go back</button><button value="confirm" class="danger">Confirm</button></div>
+      <div class="actions"><button value="cancel" class="secondary" autofocus>Cancel</button><button value="confirm" class="danger">Confirm</button></div>
     </form>
   </dialog>
   {% block footer %}

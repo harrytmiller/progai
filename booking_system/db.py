@@ -35,7 +35,7 @@ from .timeutil import UTC_FORMAT, institution_tz_name
 log = logging.getLogger("booking.db")
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 
 class Status:

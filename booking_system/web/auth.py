@@ -3,9 +3,11 @@
 
 import logging
 import secrets
+import sqlite3
 
 from flask import (
     Blueprint,
+    abort,
     current_app,
     flash,
     g,
@@ -260,6 +262,33 @@ def register():
                                              request.remote_addr or "")
         return redirect(url_for("auth.register_verify"))
     return render_template("register.html", form=form)
+
+
+@bp.route("/register/invitation", methods=["GET", "POST"])
+def accept_invitation():
+    if not current_app.config["ADMIN_USER_INVITES_ENABLED"]:
+        abort(404)
+    form = request.form
+    if request.method == "POST":
+        try:
+            email = validate_email(form.get("email"))
+            password = validate_password(form.get("password"), email)
+            if password != form.get("confirm_password"):
+                raise ValidationError("Passwords do not match.")
+            if not form.get("privacy"):
+                raise ValidationError("Please confirm you have read how your data is used.")
+            account_service().accept_invitation(email, form.get("code"), current_app.secret_key,
+                                                hash_password(password))
+        except ValidationError as err:
+            flash(str(err), "error")
+        except sqlite3.IntegrityError:
+            flash("These details conflict with an existing account. Contact the Learning Resources team.",
+                  "error")
+        else:
+            flash("Account created. Log in to continue.", "success")
+            return redirect(url_for("auth.login"))
+        return render_template("invitation.html", form=form), 400
+    return render_template("invitation.html", form=form)
 
 
 @bp.route("/register/verify", methods=["GET", "POST"])

@@ -13,6 +13,12 @@
     <div><dt>On record since</dt><dd>{{ record.created_at|local_time }}</dd></div>
     <div><dt>Account</dt><dd>{% if user and not user.is_guest %}Registered {{ user.created_at|local_time }} · <a href="{{ url_for('admin.user_record', user_id=user.user_id) }}">account page</a>{% elif user %}Guest bookings only (no account){% else %}Not registered{% endif %}</dd></div>
   </dl>
+  {% if config.ADMIN_USER_INVITES_ENABLED and (not user or user.is_guest) %}
+  <form method="post" action="{{ url_for('admin.invite_record', kind=kind, key=record.institutional_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Send invitation</button>
+  </form>
+  {% endif %}
 </section>
 
 <section class="panel" aria-labelledby="restr-h">

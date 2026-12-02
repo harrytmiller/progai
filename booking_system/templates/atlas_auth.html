@@ -3,7 +3,8 @@
 {% block content %}
 {% set journey = {
   'auth.login': 'sign-in', 'auth.login_mfa': 'sign-in',
-  'auth.register': 'registration', 'auth.register_verify': 'registration'
+  'auth.register': 'registration', 'auth.register_verify': 'registration',
+  'auth.accept_invitation': 'registration'
 }.get(request.endpoint) %}
 <div class="auth-layout{% if journey %} auth-{{ journey }}{% endif %}">
   <div class="auth-fields">{% block fields %}{% endblock %}</div>

@@ -146,6 +146,7 @@ def create_app(config=None):
         # Who can open the admin pages: members of staff whose email is listed
         # here (comma-separated), on an account linked to their staff record.
         ADMIN_EMAILS=os.environ.get("ADMIN_EMAILS", ""),
+        ADMIN_USER_INVITES_ENABLED=os.environ.get("ADMIN_USER_INVITES_ENABLED", "1") == "1",
         DATABASE=str(database_path()),
         SECRET_KEY_FILE=str(BASE_DIR / "instance" / "secret_key"),
         CSRF_ENABLED=True,

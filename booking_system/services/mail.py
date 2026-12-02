@@ -13,10 +13,9 @@ Message-ID as provider_message_id) or 'retry_pending' after a failure, and
 minutes: EmailRepository.unsent), and a pass stops at the first sign that the
 relay itself is down, so an outage costs each page at most one failed connection.
 
-Verification codes during a mail outage: a code email that is finally sent
-late keeps its code valid for a full CODE_LIFETIME from the moment it went
-out; one older than STALE_CODE_HOURS is not sent at all (the person has long
-since asked for another).
+During a mail outage, registration and guest codes stay valid for a full
+CODE_LIFETIME after delivery. Sign-in and invitation codes keep their original
+expiry. Code emails past the delivery limit are dropped.
 
 Unavoidable ambiguity: if a worker dies after the mail server accepted a
 message but before marking it sent, the row is still 'processing'. After
@@ -131,7 +130,7 @@ def deliver_pending(conn, config):
                 continue                  # this message was refused; try the others
             break                         # the relay is down or hanging: stop this pass
         repo.mark_sent(email["email_id"], message_id)
-        if is_code and kind != "login_code":
+        if is_code and kind not in {"login_code", "invite_code"}:
             codes.extend_from(email["to_address"], email["notification_type"][:-len("_code")],
                               utc_stamp(clock() + CODE_LIFETIME))
         sent += 1

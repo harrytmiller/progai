@@ -617,7 +617,7 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip_address, c
 CREATE TABLE IF NOT EXISTS verification_codes (
     code_id         INTEGER PRIMARY KEY AUTOINCREMENT,
     email           TEXT NOT NULL,
-    purpose         TEXT NOT NULL CHECK (purpose IN ('register', 'guest', 'reset', 'login')),
+    purpose         TEXT NOT NULL CHECK (purpose IN ('register', 'guest', 'reset', 'login', 'invite')),
     code_hash       TEXT NOT NULL,
     expires_at      TEXT NOT NULL,
     used_at         TEXT,

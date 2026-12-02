@@ -28,6 +28,9 @@
   drawerBreakpoint.addEventListener('change', sizePanels);
 
   const dialog = document.querySelector('.confirm-dialog');
+  document.querySelectorAll('[data-dismiss-flash]').forEach(button => {
+    button.addEventListener('click', () => button.closest('.flash').remove());
+  });
   let pendingAction = null;
   if (dialog) dialog.addEventListener('close', () => {
     const pending = pendingAction;

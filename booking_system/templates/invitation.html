@@ -1,0 +1,19 @@
+{% extends "atlas_auth.html" %}
+{% block title %}Accept your Campus Resource Booking invitation{% endblock %}
+{% block fields %}
+<h1>Accept your invitation</h1>
+<p>Enter your university email address and the code from your latest invitation.</p>
+<form method="post" class="stack card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>University email<input type="email" name="email" value="{{ form.get('email', '') }}" autocomplete="email" required></label>
+  <label>Invitation code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+  <label><span>Password <span class="hint">10+ characters, letters and numbers</span></span>
+    <input type="password" name="password" autocomplete="new-password" minlength="10" maxlength="256" required>
+  </label>
+  <label>Confirm password<input type="password" name="confirm_password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+  <label class="check"><input type="checkbox" name="privacy" value="1" {% if form.get('privacy') %}checked{% endif %} required>
+    <span>I understand how my data is used as explained in the <a href="/privacy-policy">privacy policy</a>, and I accept the <a href="/terms-of-service">terms of service</a>.</span>
+  </label>
+  <button type="submit">Create account</button>
+</form>
+{% endblock %}

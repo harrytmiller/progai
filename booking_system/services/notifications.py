@@ -67,6 +67,7 @@ NOTIFICATION_TYPES = {
     "appeal_rejected": "Appeal rejected",
     # accounts and security
     "register_code": "Code to finish registering (OTP)",
+    "invite_code": "University account invitation code",
     "login_code": "Two-step sign-in code (OTP)",
     "register_notice": "Registration attempt: details didn't match, or already registered",
     "guest_code": "Code to confirm a guest booking (OTP)",
