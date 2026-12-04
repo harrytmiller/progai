@@ -17,7 +17,7 @@ def test_reference_data_created(conn):
     statuses = [r["name"] for r in BookingRepository(conn).statuses()]
     assert statuses == ["Confirmed", "Cancelled", "Completed", "No-show", "Pending approval",
                         "Checked out", "Returned", "Released", "Rejected"]
-    assert len(ResourceRepository(conn).types()) == 9
+    assert len(ResourceRepository(conn).types()) == 10
 
 
 # ---- bookings: create / read / update / delete

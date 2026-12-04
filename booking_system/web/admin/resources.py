@@ -116,7 +116,7 @@ def edit_resource(resource_id=None):
     form = request.form if request.method == "POST" else (
         {**dict(resource), "specs": "\n".join(f"{k}: {v}" for k, v in
                                                json.loads(resource["attributes"]).items())}
-        if resource else {"capacity": 1, "accessible": 1, "active": 1})
+        if resource else {"capacity": 1, "active": 1})   # step-free: ticked only when it is
     if request.method == "POST":
         try:
             data = _resource_from_form(form, types, departments)

@@ -171,7 +171,7 @@ def test_fresh_install_twice_is_harmless(db_path):
         init_db(c)
         c.close()
     c = connect(db_path)
-    assert c.execute("SELECT COUNT(*) FROM resource_types").fetchone()[0] == 9
+    assert c.execute("SELECT COUNT(*) FROM resource_types").fetchone()[0] == 10
     assert c.execute("SELECT code FROM booking_statuses WHERE status_id = 5").fetchone()[0] == \
         "pending_approval"
     c.close()

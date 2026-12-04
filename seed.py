@@ -117,6 +117,9 @@ RESOURCES = [
       for n in range(1, 9)],
     ("Old Study Room 9", "Study room", None, "Library, Floor 4 (closed)", 4, True, 0),
     ("Library Ground Floor Study Room", "Study room", None, "Library, Ground floor", 4, True, 3),
+    # specialist equipment that is lent out (last, so earlier demo ids don't move)
+    *[(f"Phone Recording Kit {n:02d}", "Phone recording kit", None, "Media Loans desk", 1, True,
+       0) for n in range(1, 6)],
 ]
 INACTIVE = {"Old Study Room 9", "Laptop 10"}
 
@@ -158,6 +161,9 @@ DEVICE_SPECS = {
                          "Video": "4K", "Batteries": "2"},
     "Audio Kit": lambda n: {"Recorder": "Zoom H5", "Microphones": "2 lavalier" if n <= 4
                             else "1 shotgun + 1 lavalier", "Headphones": "Sony MDR-7506"},
+    "Phone Recording Kit": lambda n: {"Rig": "Smartphone cage + tripod",
+                                      "Microphone": "Rode VideoMic Me-C",
+                                      "Light": "LED panel", "Phone": "Not included"},
 }
 TYPE_DURATIONS = {  # minutes and weights
     "Study room": ([60, 90, 120, 180], [3, 2, 4, 2]),

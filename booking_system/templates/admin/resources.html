@@ -16,7 +16,7 @@
     {% for r in rows %}
     <tr>
       <td>{{ r.name }}</td>
-      {% if category == 'physical_device' %}<td>{{ r.resource_type }}</td><td class="mono">#{{ r.device_number }}</td>
+      {% if category == 'physical_device' %}<td>{{ kind_label(r) }}</td><td class="mono">#{{ r.device_number }}</td>
       {% elif category == 'lab_classroom' %}<td>{{ r.sub_type }}</td><td>{{ r.capacity }}</td>
       {% else %}<td>{{ r.resource_type }}</td><td>{{ r.capacity }}</td>{% endif %}
       <td>{{ r.location or '—' }}{% if r.department %}<br><span class="muted">{{ r.department }}</span>{% endif %}</td>

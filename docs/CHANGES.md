@@ -5,6 +5,15 @@ the tests that prove it. Every bug was first reproduced by a failing "probe" tes
 probe now has a permanent regression test. Read this before Q&A: for every change you should
 be able to say **what the problem was, why it mattered, and how you know it's fixed**.
 
+## 4 December 2026: specialist equipment that can be lent out
+
+| What | Change | Proof |
+|---|---|---|
+| Loanable specialist equipment | New device type **Phone recording kit** (`db.py` `RESOURCE_TYPES`, `SPECIALIST_DEVICE_TYPES`): a numbered device the admin sets up like a camera (type + unit number, collection days). Same rules as every device: loans up to `max_loan_days` (7), collected and returned 09:00-16:00 on its collection days, no approval. Shown as "Specialist equipment · Phone recording kit". Demo data: Phone Recording Kit 01-05 at the Media Loans desk | `test_loanable_specialist.py` |
+| Devices at a time | Kits count with cameras, audio kits and computers: students one device in total, staff three and a request for a fourth (no rule change: the count already covers every device loan) | `test_students_have_one_device_in_total_specialist_or_not`, `test_staff_have_three_in_total_and_ask_for_a_fourth` |
+| Equipment used in place | GPU workstations, 3D printer, VR kit and the podcast booth stay bookable in place only: they can't be lent | `test_equipment_used_in_place_cannot_be_lent` |
+| Step-free access | The new-resource form starts with "Step-free access" unticked; admins tick it only where it is true | `test_a_new_resource_starts_without_step_free_access` |
+
 ## Round 7 (30 November 2026): waiting list removed (schema v15), diagram links
 
 | What | Change | Proof |

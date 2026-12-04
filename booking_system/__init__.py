@@ -16,7 +16,7 @@ from werkzeug.exceptions import TooManyRequests
 
 from .calendar import google_calendar_url, has_calendar
 from .context import request_id_var
-from .db import CATEGORY_LABELS, connect, init_db, transaction
+from .db import CATEGORY_LABELS, SPECIALIST_DEVICE_TYPES, connect, init_db, transaction
 from .errors import configure_logging, new_request_id, register_error_handlers
 from .permissions import configure_admins, is_admin, parse_admin_emails
 from .ratelimit import RateLimiter, client_key
@@ -354,6 +354,8 @@ def create_app(config=None):
             which they are: "Labs and Classrooms · Lab"."""
             if row["category"] == "lab_classroom":
                 return f"{CATEGORY_LABELS['lab_classroom']} · {row['sub_type']}"
+            if row["resource_type"] in SPECIALIST_DEVICE_TYPES:
+                return f"{CATEGORY_LABELS['specialist_equipment']} · {row['resource_type']}"
             return row["resource_type"]
 
         return {"csrf_token": csrf_token, "form_token": form_token, "kind_label": kind_label,

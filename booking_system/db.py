@@ -84,8 +84,12 @@ RESOURCE_TYPES = [
     ("Computer", "physical_device", "Computer"),
     ("Camera", "physical_device", "Camera"),
     ("Audio kit", "physical_device", "Audio Kit"),
+    # specialist equipment that can be lent out: a numbered device like the others
+    # (same loan, collection-day, desk-hours and devices-at-a-time rules)
+    ("Phone recording kit", "physical_device", "Phone Recording Kit"),
 ]
 DEVICE_TYPE_NAMES = [name for name, category, _ in RESOURCE_TYPES if category == "physical_device"]
+SPECIALIST_DEVICE_TYPES = ("Phone recording kit",)
 # How categories are named to people (admin tables and filters, the home page)
 CATEGORY_LABELS = {"lab_classroom": "Labs and Classrooms", "study_room": "Study Rooms",
                    "physical_device": "Physical Devices", "support_session": "Support sessions",

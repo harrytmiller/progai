@@ -132,13 +132,13 @@ def test_the_demo_database_is_internally_consistent(demo):
         assert wrong == 0, view
 
 
-def test_devices_are_three_types_numbered_from_one(demo):
+def test_devices_are_four_types_numbered_from_one(demo):
     rows = demo["conn"].execute("""
         SELECT sub_type, COUNT(*), MIN(device_number), MAX(device_number) FROM resources
         WHERE category = 'physical_device' GROUP BY sub_type""").fetchall()
-    assert len(rows) == 3
+    assert len(rows) == 4        # laptops, cameras, audio kits, phone recording kits
     for sub_type, count, low, high in rows:
-        assert 8 <= count <= 12 and low == 1 and high == count, sub_type   # 1..n, no gaps
+        assert 5 <= count <= 12 and low == 1 and high == count, sub_type   # 1..n, no gaps
     unspecified = demo["conn"].execute("SELECT COUNT(*) FROM resources WHERE category ="
                                        " 'physical_device' AND attributes = '{}'").fetchone()[0]
     assert unspecified == 0                                     # every unit has its specs
