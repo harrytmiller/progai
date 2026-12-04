@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<details open class="filter-panel"><summary>Search and filters{% if args.get("q") or args.get("category") or args.get("status_id") or args.get("role") or args.get("type_id") or args.get("resource_id") or args.get("mode") or args.get("department_id") or args.get("from") or args.get("to") %} <span class="badge">Active</span>{% endif %}</summary>
+<details open class="filter-panel"><summary>Search and filters{% if args.get("q") or args.get("category") or args.get("status_id") or args.get("role") or args.get("type_id") or args.get("resource_id") or args.get("mode") or args.get("department_id") or args.get("from") or args.get("to") %} <span class="badge status-active">Active</span>{% endif %}</summary>
 <form method="get" class="filters card">
   <label>Search<input name="q" value="{{ args.get('q', '') }}" placeholder="Name, email, university ID or #ref"></label>
   <label>Category<select name="category"><option value="">All</option>
@@ -44,7 +44,7 @@
     <td data-label="Time">{{ b.start_time }}–{{ b.end_time }}</td>
     <td data-label="Space">{{ b.resource_name }}<br><span class="muted">{{ kind_label(b) }}{% if b.booking_type == 'staff_private' %} · private{% endif %}</span>
       {% if b.booking_type == 'staff_event' %}<br><strong>{{ b.event_title or 'Staff event' }}</strong>{{ event_details(b) }}{% endif %}</td>
-    <td data-label="Booked by"><a href="{{ url_for('admin.user_record', user_id=b.user_id) }}">{{ b.full_name }}</a>{% if b.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}<br><span class="muted">{{ b.university_id }}</span></td>
+    <td data-label="Booked by"><a href="{{ url_for('admin.user_record', user_id=b.user_id) }}">{{ b.full_name }}</a>{% if b.is_guest %} <span class="badge-neutral badge">Guest</span>{% endif %}<br><span class="muted">{{ b.university_id }}</span></td>
     <td data-label="Dept / course">{{ b.user_department or '—' }}<br><span class="muted">{{ b.course or '' }}</span></td>
     <td data-label="Reason">{{ b.reason }}{% if b.attendees > 1 %}<br><span class="muted">{{ b.attendees }} people</span>{% endif %}</td>
     <td data-label="Status"><span class="badge status-{{ b.status|lower }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><span class="muted small-text">checked in</span>{% endif %}</td>

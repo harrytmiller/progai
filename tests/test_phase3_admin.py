@@ -148,6 +148,13 @@ def test_appeals_tab_shows_count_history_and_filters(client, login, service, con
                       follow_redirects=True)
     assert res.status_code == 200 and "Say why" in res.get_data(as_text=True)
     assert "pending" in page(client, "/admin/appeals?status=pending")
+    decision_url = f"/admin/appeals/{appeal}/decide"
+    form = html.split(f'action="{decision_url}"', 1)[1].split("</form>", 1)[0]
+    assert 'name="notes"' in form
+    assert 'name="decision" value="approve" formnovalidate' in form
+    note = "Supporting evidence reviewed."
+    client.post(decision_url, data={"decision": "approve", "notes": note})
+    assert note in page(client, "/admin/appeals?status=approved")
 
 
 # ------------------------------------------------------------ resources

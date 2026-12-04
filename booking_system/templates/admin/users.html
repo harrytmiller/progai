@@ -14,7 +14,7 @@
   {% for u in rows %}
   <tr>
     <td><a href="{{ url_for('admin.user_record', user_id=u.user_id) }}">{{ u.full_name }}</a>
-      {% if u.is_guest %} <span class="badge status-cancelled">Guest</span>{% endif %}
+      {% if u.is_guest %} <span class="badge-neutral badge">Guest</span>{% endif %}
       {% if u.suspended_until %} <span class="badge status-no-show">Suspended</span>{% endif %}</td>
     <td>{{ u.university_id }}</td><td>{{ u.email }}</td>
     <td>{{ u.department or '—' }}<br><span class="muted">{{ u.course or '' }}</span></td>

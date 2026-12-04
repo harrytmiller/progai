@@ -13,7 +13,7 @@
 </div>
 {% for n in rows %}
 <article class="card notification{% if not n.read_at %} unread{% endif %}">
-  <h2 class="h3">{% if not n.read_at %}<span class="badge status-confirmed">New</span> {% endif %}{{ n.subject }}</h2>
+  <h2 class="h3">{% if not n.read_at %}<span class="badge badge-info">New</span> {% endif %}{{ n.subject }}</h2>
   <p>{{ n.body }}</p>
   <p class="muted small-text">{{ n.created_at|local_time }}{% if n.link %} · <a href="{{ n.link }}">Open</a>{% endif %}</p>
 </article>

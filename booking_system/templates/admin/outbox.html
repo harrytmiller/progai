@@ -15,7 +15,7 @@
   {% for m in rows %}
   <tr><td>{{ m.created_at|local_time }}</td><td>{{ m.to_address }}</td><td class="small-text">{{ m.notification_type|replace('_', ' ') }}</td>
     <td>{{ m.subject }}</td>
-    <td>{% if m.status == 'sent' %}<span class="badge status-completed">Sent</span>{% elif m.status == 'failed' %}<span class="badge status-no-show">Failed ×{{ m.attempts }}</span>{% elif m.status == 'retry_pending' %}<span class="badge status-pending">Will retry (×{{ m.attempts }})</span>{% elif m.status == 'processing' %}<span class="badge status-pending">Sending</span>{% else %}<span class="badge status-confirmed">Queued</span>{% endif %}
+    <td>{% if m.status == 'sent' %}<span class="badge status-completed">Sent</span>{% elif m.status == 'failed' %}<span class="badge status-no-show">Failed ×{{ m.attempts }}</span>{% elif m.status == 'retry_pending' %}<span class="badge status-pending">Will retry (×{{ m.attempts }})</span>{% elif m.status == 'processing' %}<span class="badge status-pending">Sending</span>{% else %}<span class="badge badge-info">Queued</span>{% endif %}
     </td></tr>
   {% else %}
   <tr><td colspan="5" class="muted">No emails yet.</td></tr>

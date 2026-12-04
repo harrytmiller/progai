@@ -548,9 +548,14 @@ def test_extensions_through_the_pages(client, login, service, conn, clock, data,
     login("admin@uni.ac.uk")
     page = client.get("/admin/requests").get_data(as_text=True)
     assert "Device loan extensions (1)" in page and "Our filming day was moved." in page
-    client.post(f"/admin/extensions/{ext['extension_id']}/decide",
-                data={"decision": "approve", "back": "/admin/requests"})
+    decision_url = f"/admin/extensions/{ext['extension_id']}/decide"
+    form = page.split(f'action="{decision_url}"', 1)[1].split("</form>", 1)[0]
+    assert 'name="notes"' in form
+    assert 'name="decision" value="approve" formnovalidate' in form
+    note = "Agreed with the equipment desk."
+    client.post(decision_url, data={"decision": "approve", "notes": note, "back": "/admin/requests"})
     assert BookingRepository(conn).get(bid)["end_date"] == "2026-11-23"
+    assert ExtensionRepository(conn).get(ext["extension_id"])["admin_notes"] == note
 
 
 # ============================================================== requests page
@@ -571,7 +576,12 @@ def test_the_requests_page_has_every_kind_of_request(client, login, service, con
                  "2h 00m", "Computer requests (1)", "Device loan extensions (1)",
                  "Open-ended", "the project ends", "No-show appeals (0)"):
         assert text in html, text
-    assert "Requests &amp; appeals <span class=\"badge\">3</span>" in html
+    assert 'popovertarget="admin-request-summary"' in html
+    assert 'aria-label="Show 3 pending requests and appeals">3</button>' in html
+    assert "Pending requests and appeals (3)" in html
+    assert "<dt>Booking requests</dt><dd>2</dd>" in html
+    assert "<dt>Loan extensions</dt><dd>1</dd>" in html
+    assert "<dt>No-show appeals</dt><dd>0</dd>" in html
 
 
 def test_decisions_from_the_requests_page_come_back_to_it(client, login, service, data, stu):

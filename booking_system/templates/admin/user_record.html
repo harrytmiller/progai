@@ -2,8 +2,8 @@
 {% block admin %}
 <p><a href="{{ url_for('admin.users') }}">← All users</a></p>
 <h1>{{ user.full_name }}
-  {% if user.is_guest %}<span class="badge status-cancelled">Guest</span>{% endif %}
-  {% if user.anonymised_at %}<span class="badge status-cancelled">Anonymised</span>{% endif %}</h1>
+  {% if user.is_guest %}<span class="badge-neutral badge">Guest</span>{% endif %}
+  {% if user.anonymised_at %}<span class="badge-neutral badge">Anonymised</span>{% endif %}</h1>
 <p class="muted">{{ user.role|capitalize }}{% if is_admin(user) %} · admin (listed in ADMIN_EMAILS){% endif %} · {{ user.university_id }} · {{ user.email }} · joined {{ (user.created_at|local_time)[:10] }}{% if user.last_login_at %} · last login {{ user.last_login_at|local_time }}{% endif %}{% if user.mfa_enabled %} · two-step sign-in on{% endif %}</p>
 
 <p class="sr">{{ counts.get('Confirmed', 0) }} confirmed, {{ counts.get('Completed', 0) }} completed, {{ counts.get('No-show', 0) }} no-show{{ 's' if counts.get('No-show', 0) != 1 }}, {{ counts.get('Cancelled', 0) }} cancelled.</p>

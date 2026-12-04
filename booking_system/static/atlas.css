@@ -234,7 +234,7 @@ html:not(.js) [data-dismiss-flash] {display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
-.status-confirmed,.status-checked,.status-checked_out {background:#e5d9df;color:#4b3043}
+.badge-info,.status-checked,.status-checked_out {background:#e5d9df;color:#4b3043}
 .confirm-card .badge {color:var(--ink)}
 .viz-table summary,.filter-panel summary {font-weight:600}
 .error-page {max-width:760px!important}

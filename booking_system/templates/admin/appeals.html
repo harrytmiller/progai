@@ -1,7 +1,8 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_decision_form.html" import request_decision with context %}
 {% block admin %}
 <h1>No-show appeals</h1>
-<p class="muted">Approving forgives every counted no-show (the history is kept, marked forgiven) and lifts any restriction. Rejecting needs a note for the person and changes nothing else. Either way the person is told. Only one admin can decide an appeal.</p>
+<p class="muted">Approving forgives every counted no-show (the history is kept, marked forgiven) and lifts any restriction. Declining needs a note for the person and changes nothing else. Either way the person is told. Only one admin can decide an appeal.</p>
 <nav class="tabs small" aria-label="Appeal status">
   {% for value, name in (('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected'), (None, 'All')) %}
   <a href="{{ url_for('admin.appeals', status=value) }}" {% if status == value %}aria-current="page"{% endif %}>{{ name }}</a>
@@ -23,12 +24,7 @@
       {% if a.admin_notes %}<br><span class="muted small-text">{{ a.admin_notes }}</span>{% endif %}</td>
     <td class="actions">
       {% if a.status == 'pending' %}
-      <form method="post" action="{{ url_for('admin.decide_appeal', appeal_id=a.appeal_id) }}" class="stack">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input name="notes" maxlength="1000" placeholder="Note to the person (needed to reject)" aria-label="Note for appeal {{ a.appeal_id }}">
-        <span><button class="small" type="submit" name="decision" value="approve">Approve</button>
-        <button class="secondary small" type="submit" name="decision" value="reject">Reject</button></span>
-      </form>
+      {{ request_decision('appeal-' ~ a.appeal_id, url_for('admin.decide_appeal', appeal_id=a.appeal_id)) }}
       {% endif %}
     </td>
   </tr>

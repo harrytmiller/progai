@@ -717,6 +717,20 @@ class BookingRepository:
             params = params + [limit, offset]
         return self.conn.execute(sql, params).fetchall(), total
 
+    def confirmed_counts_by_date(self, date_from, date_to):
+        return dict(self.conn.execute(
+            "SELECT booking_date, COUNT(*) FROM bookings WHERE status_id = ?"
+            " AND booking_date BETWEEN ? AND ? GROUP BY booking_date",
+            (Status.CONFIRMED, date_from, date_to),
+        ).fetchall())
+
+    def upcoming_confirmed(self, date, time, limit=5):
+        return self.conn.execute(
+            BOOKING_SELECT + " WHERE b.status_id = ? AND (b.booking_date, b.start_time) >= (?, ?)"
+            " ORDER BY b.booking_date, b.start_time, b.booking_id LIMIT ?",
+            (Status.CONFIRMED, date, time, limit),
+        ).fetchall()
+
     def statuses(self):
         return self.conn.execute(
             "SELECT status_id, name FROM booking_statuses ORDER BY status_id").fetchall()

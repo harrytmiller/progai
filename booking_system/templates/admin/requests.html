@@ -1,4 +1,5 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_decision_form.html" import booking_decision, request_decision with context %}
 {% block admin %}
 <h1>Requests and appeals</h1>
 <p class="muted">Everything waiting for a decision. Each person is told the outcome by email, and every decision is in the audit log.</p>
@@ -17,13 +18,7 @@
       <td>{{ row.day // 60 }}h {{ '%02d'|format(row.day % 60) }}m / {{ row.week // 60 }}h {{ '%02d'|format(row.week % 60) }}m</td>
       <td>{{ b.request_note }}</td>
       <td class="actions">
-        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <button class="small" type="submit">Approve</button></form>
-        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <input name="reason" maxlength="200" required placeholder="Reason (told to the student)" aria-label="Reason for declining #{{ b.booking_id }}">
-          <button class="secondary small" type="submit">Decline</button></form>
+        {{ booking_decision(b.booking_id, back) }}
       </td></tr>
     {% else %}
     <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
@@ -45,13 +40,7 @@
       <td>{{ row.held|length }}{% for h in row.held[:4] %}<br><span class="muted">{{ h.resource_name }} (#{{ h.booking_id }})</span>{% endfor %}</td>
       <td>{{ b.request_note }}</td>
       <td class="actions">
-        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <button class="small" type="submit">Approve</button></form>
-        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <input name="reason" maxlength="200" required placeholder="Reason (told to the person)" aria-label="Reason for declining #{{ b.booking_id }}">
-          <button class="secondary small" type="submit">Decline</button></form>
+        {{ booking_decision(b.booking_id, back) }}
       </td></tr>
     {% else %}
     <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
@@ -74,13 +63,7 @@
       <td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span>{% if b.request_note %}<br><span class="muted">Over the device limit: {{ b.request_note }}</span>{% endif %}</td>
       <td>{{ b.created_at|local_time }}</td>
       <td class="actions">
-        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <button class="small" type="submit">Approve</button></form>
-        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <input name="reason" maxlength="200" required placeholder="Reason (told to the person)" aria-label="Reason for declining #{{ b.booking_id }}">
-          <button class="secondary small" type="submit">Decline</button></form>
+        {{ booking_decision(b.booking_id, back) }}
       </td></tr>
     {% else %}
     <tr><td colspan="6" class="muted">Nothing waiting.</td></tr>
@@ -104,12 +87,7 @@
       <td>{% if x.kind == 'open_ended' %}<strong>Open-ended</strong><br><span class="muted">Ends when: {{ x.end_condition }}</span>{% else %}Until {{ x.requested_until|replace('T', ' ') }}{% endif %}</td>
       <td>{{ x.reason }}</td>
       <td class="actions">
-        <form method="post" action="{{ url_for('admin.decide_extension', extension_id=x.extension_id) }}" class="stack">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <input name="notes" maxlength="1000" placeholder="Note to the person (needed to decline)" aria-label="Note for extension {{ x.extension_id }}">
-          <span><button class="small" type="submit" name="decision" value="approve">Approve</button>
-          <button class="secondary small" type="submit" name="decision" value="reject">Decline</button></span>
-        </form>
+        {{ request_decision('extension-' ~ x.extension_id, url_for('admin.decide_extension', extension_id=x.extension_id), back) }}
       </td></tr>
     {% else %}
     <tr><td colspan="7" class="muted">Nothing waiting.</td></tr>
@@ -120,7 +98,7 @@
 
 <section aria-labelledby="appeals-h">
   <h2 id="appeals-h">No-show appeals ({{ appeals|length }})</h2>
-  <p class="muted small-text">Approving forgives every counted no-show and lifts the suspension. Rejecting needs a note. <a href="{{ url_for('admin.appeals') }}">All appeals, with decided ones</a>.</p>
+  <p class="muted small-text">Approving forgives every counted no-show and lifts the suspension. Declining needs a note. <a href="{{ url_for('admin.appeals') }}">All appeals, with decided ones</a>.</p>
   <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
     <thead><tr><th>#</th><th>Sent</th><th>Person</th><th>Now</th><th>Reason</th><th><span class="sr">Decide</span></th></tr></thead>
     <tbody>
@@ -131,12 +109,7 @@
       <td>{{ a.current_no_shows or 0 }} no-show{{ '' if a.current_no_shows == 1 else 's' }}{% if a.is_restricted %}<br><span class="badge status-no-show">Suspended</span>{% endif %}</td>
       <td>{{ a.reason }}</td>
       <td class="actions">
-        <form method="post" action="{{ url_for('admin.decide_appeal', appeal_id=a.appeal_id) }}" class="stack">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
-          <input name="notes" maxlength="1000" placeholder="Note to the person (needed to reject)" aria-label="Note for appeal {{ a.appeal_id }}">
-          <span><button class="small" type="submit" name="decision" value="approve">Approve</button>
-          <button class="secondary small" type="submit" name="decision" value="reject">Reject</button></span>
-        </form>
+        {{ request_decision('appeal-' ~ a.appeal_id, url_for('admin.decide_appeal', appeal_id=a.appeal_id), back) }}
       </td></tr>
     {% else %}
     <tr><td colspan="6" class="muted">No appeals waiting.</td></tr>

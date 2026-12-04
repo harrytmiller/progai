@@ -1,6 +1,7 @@
 """Admin: the overview, analytics, settings, audit log, email outbox and the
 scheduled checks."""
 
+from datetime import timedelta
 
 from flask import (
     abort,
@@ -21,6 +22,7 @@ from ...repositories import (
     DirectoryRepository,
     EmailRepository,
     EventRepository,
+    ExtensionRepository,
     ResourceRepository,
     SettingsRepository,
 )
@@ -49,23 +51,35 @@ from .shared import (
 def dashboard():
     """Overview: what needs an admin today, each linking to where it is handled."""
     repo = BookingRepository(g.db)
-    today, now_text = _today().isoformat(), now().isoformat(timespec="minutes")
+    today_date = _today()
+    today, now_text = today_date.isoformat(), now().isoformat(timespec="minutes")
+    week_start = today_date - timedelta(days=today_date.weekday())
+    week_dates = [week_start + timedelta(days=offset) for offset in range(7)]
+    week_end = week_dates[-1]
+    daily_counts = repo.confirmed_counts_by_date(week_start.isoformat(), week_end.isoformat())
+    week = [(day, daily_counts.get(day.isoformat(), 0)) for day in week_dates]
     out = repo.checked_out()
     directory = DirectoryRepository(g.db)
-    _, bookings_today = repo.search(status_id=Status.CONFIRMED, date_from=today, date_to=today,
-                                    limit=0)
+    uncollected = repo.uncollected_devices(today)
+    collections = [booking for booking in uncollected
+                   if booking["booking_date"] == today]
     return render_template("admin/overview.html", counts={
         "pending": len(repo.pending_approvals()),
+        "extensions": len(ExtensionRepository(g.db).list("pending")),
         "uncollected": sum(f"{b['booking_date']}T{b['start_time']}" <= now_text
-                           for b in repo.uncollected_devices(today)),
+                           for b in uncollected),
         "out": len(out), "overdue": sum(bool(b["expected_return_at"])
                                         and b["expected_return_at"] < now_text for b in out),
         "appeals": len(AppealRepository(g.db).list("pending")),
-        "today": bookings_today,
+        "today": daily_counts.get(today, 0),
         "restricted": sum(directory.records(kind, restricted=True, limit=0)[1]
                           for kind in ("student", "staff")),
         "closures": len(AvailabilityRepository(g.db).closures(today))}, today=today,
-        scheduler=scheduler_health(g.db), mail=EmailRepository(g.db).health())
+        scheduler=scheduler_health(g.db), mail=EmailRepository(g.db).health(),
+        today_date=today_date, week=week, week_start=week_start, week_end=week_end,
+        chart_max=max(daily_counts.values(), default=1),
+        upcoming=repo.upcoming_confirmed(today, now_text[11:16]), collections=collections[:5],
+        collection_count=len(collections))
 
 
 

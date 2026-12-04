@@ -54,6 +54,24 @@
   sizePanels();
   drawerBreakpoint.addEventListener('change', sizePanels);
 
+  document.querySelectorAll('[data-admin-nav-group]').forEach(group => {
+    const key = 'campus-atlas:admin-nav:' + group.dataset.adminNavGroup;
+    try {
+      const saved = sessionStorage.getItem(key);
+      if (saved !== null) group.open = saved === 'open';
+    } catch {
+      // The native disclosure still works when browser storage is unavailable.
+      return;
+    }
+    group.addEventListener('toggle', () => {
+      try {
+        sessionStorage.setItem(key, group.open ? 'open' : 'closed');
+      } catch {
+        // Leave the current page's state intact if storage is unavailable.
+      }
+    });
+  });
+
   const dialog = document.querySelector('.confirm-dialog');
   document.querySelectorAll('[data-dismiss-flash]').forEach(button => {
     button.addEventListener('click', () => button.closest('.flash').remove());

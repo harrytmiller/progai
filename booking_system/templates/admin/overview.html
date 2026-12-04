@@ -1,20 +1,99 @@
 {% extends "admin/base_admin.html" %}
 {% block admin %}
-<h1>Overview</h1>
-<p class="muted">What needs attention now. Each number links to where it is handled.</p>
-{% if scheduler.late %}
-<p class="flash flash-error"><span><strong>Scheduled checks are late.</strong> {% if scheduler.minutes_since is none %}They have never completed.{% else %}The last run finished {{ scheduler.minutes_since }} minutes ago.{% endif %} Reminders, releases and no-shows wait until they run. Check the cron job, or <a href="{{ url_for('admin.scheduled_checks') }}">run them now</a>.</span></p>
-{% endif %}
-{% if mail.delayed %}
-<p class="flash flash-error"><span><strong>Email is delayed.</strong> {{ mail.waiting }} waiting (oldest {{ mail.oldest_waiting_minutes }} min), {{ mail.retrying }} being retried, {{ mail.failed_last_day }} failed in the last day. People waiting for a code are told it may be slow. See the <a href="{{ url_for('admin.outbox') }}">Outbox</a>.</span></p>
-{% endif %}
-<dl class="rules">
-  <div><dt><a href="{{ url_for('admin.requests_page') }}">Booking requests waiting</a></dt><dd>{{ counts.pending }}</dd></div>
-  <div><dt><a href="{{ url_for('admin.loans') }}">Devices not collected yet</a></dt><dd>{{ counts.uncollected }}</dd></div>
-  <div><dt><a href="{{ url_for('admin.loans') }}">Devices out (overdue)</a></dt><dd>{{ counts.out }} ({{ counts.overdue }})</dd></div>
-  <div><dt><a href="{{ url_for('admin.appeals', status='pending') }}">Appeals to decide</a></dt><dd>{{ counts.appeals }}</dd></div>
-  <div><dt><a href="{{ url_for('admin.bookings', status_id=1, **{'from': today, 'to': today}) }}">Confirmed bookings today</a></dt><dd>{{ counts.today }}</dd></div>
-  <div><dt><a href="{{ url_for('admin.records', kind='student', restricted='yes') }}">Restricted records</a></dt><dd>{{ counts.restricted }}</dd></div>
-  <div><dt><a href="{{ url_for('admin.availability') }}">Upcoming closures</a></dt><dd>{{ counts.closures }}</dd></div>
+{% set today_bookings = url_for('admin.bookings', status_id=1, **{'from': today, 'to': today}) %}
+{% set loans = url_for('admin.loans') %}
+{% set requests = url_for('admin.requests_page') %}
+{% set outbox = url_for('admin.outbox') %}
+{% set booking_link = url_for('admin.bookings', status_id=1, sort='oldest', **{'from': today}) %}
+<header class="overview-hero">
+  <div>
+    <time datetime="{{ today }}">{{ today_date.strftime('%A, %d %B %Y') }}</time>
+    <h1>Campus overview</h1>
+    <p>{{ counts.today }} confirmed {{ 'booking' if counts.today == 1 else 'bookings' }} today</p>
+  </div>
+  <a class="overview-primary" href="{{ url_for('admin.new_booking') }}">New booking</a>
+</header>
+
+<dl class="overview-metrics">
+  {% for label, value, href in (
+    ('Confirmed bookings today', counts.today, today_bookings),
+    ('Booking requests waiting', counts.pending + counts.extensions, requests),
+    ('Devices on loan', counts.out, loans),
+    ('Overdue returns', counts.overdue, loans)
+  ) %}
+  <div class="overview-panel">
+    <dt><a href="{{ href }}">{{ label }}</a></dt>
+    <dd>{{ value }}</dd>
+  </div>
+  {% endfor %}
 </dl>
+
+<div class="overview-columns">
+  <section class="overview-panel">
+    <div class="overview-panel-header">
+      <h2>Confirmed bookings this week</h2>
+      <a href="{{ url_for('admin.analytics', **{'from': week_start.isoformat(), 'to': week_end.isoformat()}) }}">View analytics</a>
+    </div>
+    <ul class="overview-chart">
+      {% for day, count in week %}
+      <li{% if day == today_date %} aria-current="date"{% endif %}>
+        <span>{{ count }}</span>
+        <svg viewBox="0 0 36 96" preserveAspectRatio="none" aria-hidden="true">
+          <rect x="0" y="{{ 96 - 96 * count / chart_max }}" width="36" height="{{ 96 * count / chart_max }}" rx="4"/>
+        </svg>
+        <time datetime="{{ day.isoformat() }}">{{ day.strftime('%a') }}</time>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="overview-panel">
+    <div class="overview-panel-header"><h2>Needs attention</h2></div>
+    {% if not (counts.pending or counts.extensions or counts.overdue or counts.uncollected or counts.appeals or scheduler.late or mail.delayed or mail.failed_last_day) %}
+    <p class="overview-clear">Nothing needs attention right now.</p>
+    {% endif %}
+    <ul class="overview-list">
+      {% if counts.pending %}<li><a href="{{ requests }}">Booking requests waiting</a><strong>{{ counts.pending }}</strong></li>{% endif %}
+      {% if counts.extensions %}<li><a href="{{ requests }}">Loan extension requests</a><strong>{{ counts.extensions }}</strong></li>{% endif %}
+      {% if counts.overdue %}<li><a href="{{ loans }}">Overdue returns</a><strong>{{ counts.overdue }}</strong></li>{% endif %}
+      {% if counts.uncollected %}<li><a href="{{ loans }}">Devices not collected yet</a><strong>{{ counts.uncollected }}</strong></li>{% endif %}
+      {% if counts.appeals %}<li><a href="{{ url_for('admin.appeals', status='pending') }}">Appeals to decide</a><strong>{{ counts.appeals }}</strong></li>{% endif %}
+      {% if scheduler.late %}
+      <li class="overview-warning"><div><a href="{{ url_for('admin.scheduled_checks') }}">Scheduled checks are late</a><p>{% if scheduler.minutes_since is none %}They have never completed.{% else %}Last completed {{ scheduler.minutes_since }} minutes ago.{% endif %} Reminders, releases and no-shows wait until they run.</p></div></li>
+      {% endif %}
+      {% if mail.delayed or mail.failed_last_day %}
+      <li class="overview-warning"><div><a href="{{ outbox }}">{{ 'Email is delayed' if mail.delayed else 'Email deliveries failed' }}</a><p>{{ mail.waiting }} waiting, {{ mail.retrying }} being retried, {{ mail.failed_last_day }} failed in the last day.{% if mail.waiting %} Oldest waiting {{ mail.oldest_waiting_minutes }} min.{% endif %}</p></div></li>
+      {% endif %}
+    </ul>
+  </section>
+  <section class="overview-panel">
+    <div class="overview-panel-header">
+      <h2>Upcoming bookings</h2>
+      <a href="{{ booking_link }}">View bookings</a>
+    </div>
+    {% if upcoming %}
+    <ul class="overview-list">
+      {% for booking in upcoming %}
+      <li><a href="{{ url_for('admin.edit_booking', booking_id=booking.booking_id) }}">{{ booking.resource_name }}</a><time datetime="{{ booking.booking_date }}T{{ booking.start_time }}">{{ booking.booking_date }} · {{ booking.start_time }}</time></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="overview-empty">No upcoming confirmed bookings.</p>{% endif %}
+  </section>
+  <section class="overview-panel">
+    <div class="overview-panel-header">
+      <h2>Today’s device collections ({{ collection_count }})</h2>
+      <a href="{{ loans }}">View loans</a>
+    </div>
+    {% if collections %}
+    <ul class="overview-list">
+      {% for booking in collections %}
+      <li><a href="{{ url_for('admin.edit_booking', booking_id=booking.booking_id) }}">{{ booking.resource_name }}</a><time datetime="{{ today }}T{{ booking.start_time }}">{{ booking.start_time }}</time></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="overview-empty">No remaining collections today.</p>{% endif %}
+  </section>
+</div>
+<div class="overview-secondary">
+  <a href="{{ url_for('admin.records', kind='student', restricted='yes') }}">Restricted records <strong>{{ counts.restricted }}</strong></a>
+  <a href="{{ url_for('admin.availability') }}">Upcoming closures <strong>{{ counts.closures }}</strong></a>
+</div>
 {% endblock %}

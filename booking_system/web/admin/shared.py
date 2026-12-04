@@ -75,16 +75,16 @@ def _own_target():
 
 @bp.app_context_processor
 def admin_counts():
-    """How many decisions are waiting (the Requests tab's badge), admins only."""
-    def count():
+    """Break down decisions waiting in the admin Requests tab."""
+    def counts():
         if not can(g.get("user"), "manage_bookings"):
-            return 0
+            return {"bookings": 0, "extensions": 0, "appeals": 0}
         return g.db.execute(
-            "SELECT (SELECT COUNT(*) FROM bookings WHERE status_id = ?)"
-            " + (SELECT COUNT(*) FROM loan_extensions WHERE status = 'pending')"
-            " + (SELECT COUNT(*) FROM no_show_appeals WHERE status = 'pending')",
-            (Status.PENDING_APPROVAL,)).fetchone()[0]
-    return {"pending_requests_count": count}
+            "SELECT (SELECT COUNT(*) FROM bookings WHERE status_id = ?) AS bookings,"
+            " (SELECT COUNT(*) FROM loan_extensions WHERE status = 'pending') AS extensions,"
+            " (SELECT COUNT(*) FROM no_show_appeals WHERE status = 'pending') AS appeals",
+            (Status.PENDING_APPROVAL,)).fetchone()
+    return {"pending_request_counts": counts}
 
 
 def _page():

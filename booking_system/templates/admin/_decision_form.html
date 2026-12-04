@@ -1,0 +1,34 @@
+{% macro decision_form(key, decline_url, approve_url, field='notes', max_length=1000, back=none, same_endpoint=false) %}
+{% if not same_endpoint %}
+<form id="approve-{{ key }}" method="post" action="{{ approve_url }}" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+</form>
+{% endif %}
+<form class="admin-decision-form" method="post" action="{{ decline_url }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+  <label for="reason-{{ key }}">{{ 'Decision note (required to decline)' if same_endpoint else 'Reason for declining' }}</label>
+  <input id="reason-{{ key }}" name="{{ field }}" maxlength="{{ max_length }}" required>
+  <div class="admin-decision-buttons">
+    {% if same_endpoint %}
+    <button class="small" type="submit" name="decision" value="approve" formnovalidate>Approve</button>
+    <button class="secondary small" type="submit" name="decision" value="reject">Decline</button>
+    {% else %}
+    <button class="small" type="submit" form="approve-{{ key }}">Approve</button>
+    <button class="secondary small" type="submit">Decline</button>
+    {% endif %}
+  </div>
+</form>
+{% endmacro %}
+
+{% macro booking_decision(booking_id, back=none) %}
+  {{ decision_form('booking-' ~ booking_id,
+                   url_for('admin.reject_request', booking_id=booking_id),
+                   url_for('admin.approve_request', booking_id=booking_id),
+                   field='reason', max_length=200, back=back) }}
+{% endmacro %}
+
+{% macro request_decision(key, url, back=none) %}
+  {{ decision_form(key, url, url, back=back, same_endpoint=true) }}
+{% endmacro %}

@@ -1,4 +1,5 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_decision_form.html" import booking_decision with context %}
 {% block admin %}
 <h1>Computer requests and loans</h1>
 
@@ -12,13 +13,7 @@
       <td>{{ b.resource_name }}</td><td>{{ b.full_name }}<br><span class="muted">{{ b.university_id }}</span></td>
       <td>{{ b.created_at|local_time }}</td>
       <td class="actions">
-        <form method="post" action="{{ url_for('admin.approve_request', booking_id=b.booking_id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="small" type="submit">Approve</button></form>
-        <form method="post" action="{{ url_for('admin.reject_request', booking_id=b.booking_id) }}" class="inline-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input name="reason" maxlength="200" required placeholder="Reason (told to the person)" aria-label="Reason for declining #{{ b.booking_id }}">
-          <button class="secondary small" type="submit">Decline</button></form>
+        {{ booking_decision(b.booking_id) }}
       </td></tr>
     {% else %}
     <tr><td colspan="6" class="muted">Nothing waiting.</td></tr>
