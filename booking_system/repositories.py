@@ -966,6 +966,12 @@ class AuditRepository:
                u.full_name AS actor_name
         FROM audit_logs a LEFT JOIN users u ON u.user_id = a.actor_id"""
 
+    def delete_before(self, cutoff):
+        """Retention: remove records older than ``cutoff``. The database allows
+        it only for rows past audit_retention_days (at least 365 days)."""
+        return self.conn.execute("DELETE FROM audit_logs WHERE created_at < ?",
+                                 (cutoff,)).rowcount
+
     def __init__(self, conn):
         self.conn = conn
 
@@ -1170,6 +1176,11 @@ class EmailRepository:
     def delete_sent_before(self, cutoff):
         return self.conn.execute("DELETE FROM notification_logs WHERE status = 'sent'"
                                  " AND sent_at < ?", (cutoff,)).rowcount
+
+    def delete_failed_before(self, cutoff):
+        """Emails that were never delivered still hold an address and a body."""
+        return self.conn.execute("DELETE FROM notification_logs WHERE status = 'failed'"
+                                 " AND created_at < ?", (cutoff,)).rowcount
 
     def recent(self, limit=100):
         return self.conn.execute(

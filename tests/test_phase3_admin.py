@@ -61,7 +61,7 @@ def test_booking_filters_combine(client, login, service, data, stu, camera):
     service.create(data["bob"], req(camera))
     login("admin@uni.ac.uk")
     def shown(html):          # resources in the result rows (not the filter options)
-        return {name for name in ("Lab 1", "Study Room 1", "Cam 7") if f"<td>{name}<br>" in html}
+        return {name for name in ("Lab 1", "Study Room 1", "Cam 7") if f'<td data-label="Space">{name}<br>' in html}
     assert shown(page(client, "/admin/bookings?category=lab_classroom")) == {"Lab 1"}
     assert shown(page(client, "/admin/bookings?mode=staff_event&role=staff")) == {"Lab 1"}
     html = page(client, f"/admin/bookings?category=physical_device&type_id={data['types']['Camera']}")
@@ -264,15 +264,16 @@ def test_a_failed_closure_rolls_everything_back(service, conn, data, stu, monkey
 
 def test_narrowing_campus_hours_previews_then_cancels(service, conn, data, stu):
     """Campus hours are for resources booked by opening hours (here equipment)."""
-    late = service.create(stu, req(data["gpu"], start="17:00", end="18:00"))
+    # specialist equipment is collected and returned in office hours (09:00-16:00)
+    late = service.create(stu, req(data["gpu"], start="15:00", end="16:00"))
     early = service.create(data["bob"], req(data["gpu"], start="10:00", end="11:00"))
     for booking_id in (late, early):
         service.approve(booking_id, data["admin"])
     thursday = THURSDAY.weekday()
-    impact = service.set_campus_hours({thursday: ("08:00", "16:00", False)}, data["admin"])
+    impact = service.set_campus_hours({thursday: ("08:00", "15:00", False)}, data["admin"])
     assert not impact["applied"] and impact["count"] == 1
     assert BookingRepository(conn).get(late)["status_id"] == Status.CONFIRMED
-    service.set_campus_hours({thursday: ("08:00", "16:00", False)}, data["admin"], confirm=True)
+    service.set_campus_hours({thursday: ("08:00", "15:00", False)}, data["admin"], confirm=True)
     assert BookingRepository(conn).get(late)["status_id"] == Status.CANCELLED
     assert BookingRepository(conn).get(early)["status_id"] == Status.CONFIRMED
 

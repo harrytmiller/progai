@@ -252,3 +252,46 @@ input[type=checkbox]+span {min-width:0}
 
 .chart-scroll {max-width:100%;overflow:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
 @media(max-width:640px){.chart-scroll svg.viz {min-width:560px}}
+
+/* ------------------------------------------------ final review fixes (QA report screenshots) */
+/* Device results: specs sit under the name, not in the radio column */
+.result .specs {grid-column:2}
+/* "Your previous choice is unavailable" spans the row instead of taking a card's place */
+.results > .hint {grid-column:1/-1;margin:0}
+/* Admin rail: a waiting count stays on the same line as its link */
+.rail-links a {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rail-links .badge {flex-shrink:0;white-space:nowrap}
+/* Calendar links: one per line, never run together */
+.link-list {display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+/* My account sections */
+[data-account-panel][hidden] {display:none!important}
+.account-tabs {margin-top:8px}
+/* Equipment desk: each device names itself on hover or focus */
+.device-spot {position:absolute;left:var(--spot-x);top:var(--spot-y);width:44px;height:44px;
+  margin:-22px 0 0 -22px;display:none;border-radius:50%;z-index:2;text-decoration:none}
+[data-view=physical_device] .device-spot {display:block}
+.device-spot::before {content:"";position:absolute;inset:16px;border-radius:50%;background:#fff4d6;
+  box-shadow:0 0 0 4px rgba(255,244,214,.25);transition:transform .18s ease}
+.device-spot span {position:absolute;left:50%;bottom:100%;transform:translate(-50%,4px);white-space:nowrap;
+  padding:4px 10px;border-radius:3px;background:#1a0e17;color:#f8f0e6;font-size:.9rem;opacity:0;
+  pointer-events:none;transition:opacity .18s ease,transform .18s ease}
+.device-spot:hover span,.device-spot:focus-visible span {opacity:1;transform:translate(-50%,-2px)}
+.device-spot:hover::before,.device-spot:focus-visible::before {transform:scale(1.3)}
+html:not(.js) .device-spot {display:none}
+/* Admin bookings at phone width: one card per booking instead of a clipped table */
+@media (max-width:640px) {
+  .table-wrap table.stack-mobile,.table-wrap table.stack-mobile tbody,.table-wrap table.stack-mobile tr {display:block;min-width:0;max-width:none}
+  .table-wrap table.stack-mobile thead {display:none}
+  .table-wrap table.stack-mobile tr {border:1px solid var(--line);background:#faf5ed;margin:0 0 12px;padding:8px 14px}
+  .table-wrap table.stack-mobile td {display:block;position:relative;max-width:none!important;padding:6px 0 6px 7.25rem!important;border:0!important;min-height:2em}
+  .table-wrap table.stack-mobile td::before {content:attr(data-label);position:absolute;left:0;top:6px;width:6.5rem;font-weight:600;color:var(--muted)}
+  .table-wrap table.stack-mobile td.actions {display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px 0 4px!important}
+  .table-wrap table.stack-mobile td.actions::before,.table-wrap table.stack-mobile td[colspan]::before {content:none}
+  .table-wrap table.stack-mobile td[colspan] {padding-left:0!important}
+}
+
+/* Authenticator setup: a crisp square QR code, the typed key one tap away */
+.mfa-qr {margin:14px 0 10px;padding:0;width:min(232px,100%)}
+.mfa-qr svg {display:block;width:100%;height:auto;aspect-ratio:1;border:1px solid var(--line);shape-rendering:crispEdges}
+.mfa-manual {margin:6px 0 4px}
+.mfa-manual summary {min-height:44px;display:flex;align-items:center;cursor:pointer}

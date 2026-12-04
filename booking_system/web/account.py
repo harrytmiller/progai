@@ -28,7 +28,7 @@ from ..repositories import (
     SettingsRepository,
     UserRepository,
 )
-from ..security import matching_totp_step, new_totp_secret, provisioning_uri
+from ..security import matching_totp_step, new_totp_secret, provisioning_uri, qr_svg
 from ..services import BookingError
 from ..validation import ValidationError, parse_id_in, validate_name, validate_password
 from . import (
@@ -131,7 +131,7 @@ def mark_notifications_read():
 def update_details():
     if g.user["identity_verified_at"]:
         flash("Name, email, ID and course or department come from the university record, so they can't be changed here.", "error")
-        return redirect(url_for("account.account"))
+        return redirect(url_for("account.account", _anchor="settings"))
     try:
         full_name = validate_name(request.form.get("full_name"))
         department_id = parse_id_in(request.form.get("department_id"),
@@ -145,7 +145,7 @@ def update_details():
         UserRepository(g.db).update_profile(g.user["user_id"], full_name, department_id,
                                             course or None)
         flash("Your details were updated.", "success")
-    return redirect(url_for("account.account"))
+    return redirect(url_for("account.account", _anchor="settings"))
 
 
 @bp.route("/password", methods=["POST"])
@@ -171,7 +171,7 @@ def change_password():
                                           "in to it were signed out.")
         flash("Password changed. Any other devices signed in to your account were signed out.",
               "success")
-    return redirect(url_for("account.account"))
+    return redirect(url_for("account.account", _anchor="settings"))
 
 
 # --------------------------------------------------------- two-step sign-in
@@ -182,7 +182,8 @@ def mfa():
     secret = user["mfa_secret"] if not user["mfa_enabled"] else None
     return render_template("mfa.html", enabled=bool(user["mfa_enabled"]), secret=secret,
                            admin_account=is_admin(user),
-                           uri=provisioning_uri(secret, user["email"]) if secret else None)
+                           uri=provisioning_uri(secret, user["email"]) if secret else None,
+                           qr=qr_svg(provisioning_uri(secret, user["email"])) if secret else None)
 
 
 @bp.route("/mfa/start", methods=["POST"])
@@ -301,4 +302,4 @@ def appeal():
         flash("Your appeal was sent. You'll get a notification when it's decided.", "success")
     except (ValidationError, BookingError) as err:
         flash(str(err), "error")
-    return redirect(url_for("account.account"))
+    return redirect(url_for("account.account", _anchor="record"))

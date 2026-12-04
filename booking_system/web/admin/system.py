@@ -143,6 +143,7 @@ NUMERIC_SETTINGS = {   # key: (label, minimum, maximum)
     "collection_release_hours": ("Uncollected device: release after this many hours", 1, 336),
     "reminder_hours": ("Send reminders this many hours before", 1, 168),
     "retention_days": ("Anonymise people inactive for this many days", 90, 3650),
+    "audit_retention_days": ("Delete audit records older than this many days", 365, 7300),
     "lockout_threshold": ("Failed logins before a temporary lock", 3, 50),
     "lockout_minutes": ("Lock lasts this many minutes", 1, 1440),
 }

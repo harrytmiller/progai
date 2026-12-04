@@ -52,6 +52,7 @@ from ..validation import (
     to_minutes,
 )
 from .availability import AvailabilityService
+from .common import office_moments_ok
 from .common import (  # the shared parts
     APPROVAL_TYPES,
     DESK_HOURS,
@@ -291,6 +292,12 @@ class BookingService(NoShowRulesMixin, ResourceChangesMixin, SeriesMixin):
                 problems = problems or self.device_moment_problems(resource, end_date, end,
                                                                    "returned")
             return problems
+        if not office_moments_ok(resource["category"], start, end):
+            outside = end if in_window(DESK_HOURS, start) else start
+            return [_p(codes.OUTSIDE_OPENING_HOURS,
+                       f"Specialist equipment is collected from and returned to the office "
+                       f"between {DESK_HOURS[0]} and {DESK_HOURS[1]} ({outside} is outside "
+                       "that).")]
         if end_date == d:
             spans = [(d, start, end)]
         else:

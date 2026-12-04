@@ -40,7 +40,7 @@
   <a href="{{ url_for('public.book', category=c, **base) }}" {% if category == c %}aria-current="page"{% endif %}>{{ category_labels[c] }}</a>
   {% endfor %}
 </nav>
-{% if not current_user %}<p class="muted small-text">Booking as a {{ 'member of staff' if role == 'staff' else 'student' }} · <a href="{{ url_for('public.book', **{'as': 'staff' if role == 'student' else 'student'}) }}">change</a></p>{% endif %}
+{% if not current_user %}<p class="muted small-text">Booking as a {{ 'member of staff' if role == 'staff' else 'student' }} · <a href="{{ url_for('public.book', **switch_search) }}">change</a></p>{% endif %}
 
 {% if usage %}
 <p class="usage muted small-text">Study rooms: <strong>{{ usage.day // 60 }}h{% if usage.day % 60 %} {{ usage.day % 60 }}m{% endif %} of {{ usage.day_max // 60 }}h</strong> on {{ day.strftime('%a %d %b') }} · <strong>{{ usage.week // 60 }}h{% if usage.week % 60 %} {{ usage.week % 60 }}m{% endif %} of {{ usage.week_max // 60 }}h</strong> that week. Each booking is 1 or 2 hours; you can ask for more.</p>

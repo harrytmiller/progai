@@ -49,13 +49,6 @@ def _department_scope():
     return None if can(g.user, "manage_bookings") else g.user["department_id"]
 
 
-def _my_resources():
-    scope = _department_scope()
-    if scope is None and not can(g.user, "manage_bookings"):
-        return []
-    return ResourceRepository(g.db).list(department_id=scope)
-
-
 @bp.route("/")
 @permission_required("view_department_bookings")
 def index():

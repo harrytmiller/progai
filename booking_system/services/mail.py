@@ -117,7 +117,7 @@ def deliver_pending(conn, config):
                       flush=True)
             else:
                 log.info("EMAIL to %s | %s\n%s", email["to_address"], email["subject"],
-                         email["body"])
+                         email["body"], extra={"multiline": True})
         except InvalidToken:
             repo.give_up(email["email_id"], "Unable to decrypt the queued email")
             continue

@@ -50,6 +50,28 @@ an exam period.
 the site keeps serving) or `down` (database unreachable; HTTP 503). Point the institution's
 monitor at it and alert on anything but `ok`.
 
+`/healthz` answers only monitors: requests from `HEALTH_ALLOWED_NETWORKS` (by default this
+machine only, `127.0.0.1/32,::1/128`) or carrying `Authorization: Bearer <HEALTH_TOKEN>`.
+Everyone else gets a 404. Behind a reverse proxy, set `TRUST_PROXY_HOPS` so the real client
+address is used.
+
+**General rate limit.** On top of the login, code and reset limits, each client address may
+make `RATE_LIMIT_REQUESTS` requests (default 300) and `RATE_LIMIT_WRITES` form submissions
+(default 60) per `RATE_LIMIT_WINDOW` seconds (default 60); over that, a "too many requests,
+nothing was changed" page (HTTP 429 with `Retry-After`). Counts are kept per server process,
+so run one process with threads, and keep a limit at the reverse proxy as well.
+
+**Password recovery needs Redis.** Without `RESET_REDIS_URL` and the
+`password-reset-worker` command, no reset token can be sent: the app logs a warning at
+start-up and the reset pages say recovery isn't available on this server.
+
+**Data retention runs from the scheduler.** `flask --app run housekeeping` (cron or Task
+Scheduler) applies every retention rule with no website traffic. Audit records older than
+`audit_retention_days` (default 6 years, never less than one) are deleted; the database
+itself refuses to delete anything newer. **Backups and log files are outside the app**: the
+upgrade copies (`bookings.db.bak-vN`), database backups and `logs/app.log*` hold personal
+data, so the institution must set and apply their retention period.
+
 Development demo data: `python seed.py --reset` (never in production).
 
 **Availability starts empty.** A new database has nothing bookable until an admin sets it:
@@ -135,6 +157,9 @@ Set them in the environment or in `.env` (see section 1 and `.env.example`).
 | `SMTP_FROM` (or `MAIL_SENDER`) | `bookings@uni.example` | the university's sending address |
 | `SESSION_COOKIE_SECURE` | off | `1` (HTTPS only) |
 | `TRUST_PROXY_HOPS` | 0 | number of reverse proxies in front (for rate limits) |
+| `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WRITES` / `RATE_LIMIT_WINDOW` | 300 / 60 / 60 | general per-client limit (0 requests = off) |
+| `HEALTH_ALLOWED_NETWORKS` | `127.0.0.1/32,::1/128` | networks whose monitors may read `/healthz` |
+| `HEALTH_TOKEN` | unset | optional bearer token (32+ random characters) for a monitor elsewhere |
 | `BOOKING_LOG` | `logs/app.log` | log file; keep it access-controlled |
 | `SUPPORT_CONTACT` | unset | support text shown in the footer, FAQ and terms (nothing is shown if unset) |
 | `DATA_CONTROLLER` / `DPO_CONTACT` | unset | shown in the privacy policy (shown as *[to confirm]* until set) |

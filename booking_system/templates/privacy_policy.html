@@ -57,8 +57,8 @@ Data protection officer: {% if dpo %}{{ dpo }}{% else %}<em>[to confirm: the uni
 <ul>
   <li>If you don't log in or book for {{ retention_days }} days, your account is anonymised automatically: name, email and IDs are removed, and the anonymous booking history is kept for statistics.</li>
   <li>You can delete your account at any time. Future bookings are cancelled, your details are removed (or the account is deleted completely if it has no bookings), along with emails sent to you and your no-show records.</li>
-  <li>Sent emails and read notifications: deleted after 90 days. Login attempts: after 30 days. Verification codes: when they expire.</li>
-  <li>Audit records are kept without automatic deletion and don't contain names in their details <em>[to confirm: a retention period]</em>. No data is deleted automatically beyond the rules above.</li>
+  <li>Sent and undeliverable emails and read notifications: deleted after 90 days. Login attempts: after 30 days. Verification codes: when they expire.</li>
+  <li>Audit records don't contain names in their details and are deleted after {{ audit_retention_days }} days <em>[to confirm: the retention period]</em>. Backups and server logs are kept for the period the university sets <em>[to confirm]</em>. No data is deleted automatically beyond the rules above.</li>
   <li>We ask only for what the service needs (data minimisation): reasons are chosen from a list rather than typed, and reports are counts.</li>
 </ul>
 

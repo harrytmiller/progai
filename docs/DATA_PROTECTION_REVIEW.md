@@ -29,8 +29,8 @@ disability (special category data, Article 9). Only the choice is stored, never 
 | Data minimisation | reasons from a list; reports are counts; audit details carry no names | `validation.BOOKING_REASONS`, `services/analytics.py` |
 | Role-based access | `permissions.py`, checked server-side on every route; admin pages behind `admin_required`. Admin access (who can see everyone's data) is never stored: only the members of staff listed in `ADMIN_EMAILS` on the server have it, and an admin can't act on their own records | `tests/test_phase4_adversarial.py`, `tests/test_phase2_permissions.py`, `tests/test_admin_access.py` |
 | Secure password storage | Argon2id, tunable cost | `passwords.py`, `tests/test_auth.py` |
-| Configurable retention | `retention_days` (anonymise inactive people); sent email and read notifications 90 days; login attempts 30 days; codes when expired; scheduler runs 90 days | `services/housekeeping.py`, `tests/test_attendance.py::test_retention_anonymises_people_inactive_for_two_years` |
-| Restricted audit log access | admin only; database triggers forbid editing or deleting audit rows | `schema.sql` `trg_audit_no_update` / `trg_audit_no_delete` |
+| Configurable retention | `retention_days` (anonymise inactive people); sent and undeliverable email and read notifications 90 days; login attempts 30 days; codes when expired; scheduler runs 90 days; audit records after `audit_retention_days` (default 6 years, minimum 1). Applied by the scheduled `housekeeping` command with no website traffic | `services/housekeeping.py`, `tests/test_attendance.py::test_retention_anonymises_people_inactive_for_two_years`, `tests/test_review_fixes_final.py::test_the_scheduled_command_applies_retention_with_no_web_traffic` |
+| Restricted audit log access | admin only; database triggers forbid editing audit rows, and deleting any row younger than the retention period | `schema.sql` `trg_audit_no_update` / `trg_audit_no_delete`, `tests/test_review_fixes_final.py::test_recent_audit_records_can_never_be_deleted` |
 | Secure account verification | ID **and** email must match the record; one-time code to that email; rate limits | `services/accounts.py`, `tests/test_phase1_identity.py` |
 | No identity enumeration | the same message whether an ID exists or not | `tests/test_phase1_identity.py` |
 | Log redaction | mail failures log the email id and type, not the address; console mail is development only (production refuses it) | `services/mail.py`, `_check_production` |
@@ -55,8 +55,12 @@ disability (special category data, Article 9). Only the choice is stored, never 
 * **Erasure clears no-show records** (as Phase 1 cleared the counter). This means someone
   could erase their account to clear strikes. The institution may decide to keep these
   under its public-task basis instead; that is a one-line change in `accounts.anonymise`.
-* **Audit records have no automatic deletion.** The controller should set a retention
-  period.
+* **Audit records are deleted after `audit_retention_days`** (default 6 years; the database
+  refuses anything under a year). The controller should confirm the period.
+* **Backups and log files are not managed by the app.** Upgrade copies
+  (`bookings.db.bak-vN`), database backups and `logs/app.log*` contain personal data; the
+  controller must set and apply their retention. Until that and the items below are done,
+  the portal should not be described as GDPR compliant.
 * **Google Calendar links** send booking details to Google only when the person clicks
   them. The `.ics` download sends nothing.
 * **Notification emails** contain the booking details and a private calendar link (the

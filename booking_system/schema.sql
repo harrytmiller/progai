@@ -810,8 +810,16 @@ BEGIN
     SELECT RAISE(ABORT, 'audit_log_is_append_only');
 END;
 
+-- The one exception: rows older than the audit_retention_days setting may be
+-- deleted (housekeeping does it). Below 365 days, or unset, nothing may go, so the
+-- recent record can never be wiped by changing a setting.
 CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
 BEFORE DELETE ON audit_logs
+WHEN COALESCE((SELECT CAST(value AS INTEGER) FROM settings
+               WHERE key = 'audit_retention_days'), 0) < 365
+  OR OLD.created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' ||
+       (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'audit_retention_days')
+       || ' days')
 BEGIN
     SELECT RAISE(ABORT, 'audit_log_is_append_only');
 END;

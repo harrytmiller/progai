@@ -17,7 +17,15 @@ from ..repositories import (
 )
 from ..timeutil import institution_now
 from ..validation import from_minutes, iso, parse_date, to_minutes
-from .common import DESK_HOURS, DEVICE_CATEGORY, SLOT_CATEGORIES, in_window, slots_cover
+from .common import (
+    DESK_HOURS,
+    DEVICE_CATEGORY,
+    SLOT_CATEGORIES,
+    in_window,
+    office_hours,
+    office_moments_ok,
+    slots_cover,
+)
 
 
 class AvailabilityService:
@@ -58,7 +66,7 @@ class AvailabilityService:
                 return None
             slots = self.availability.slots(rid, booking_date.weekday())
             return (slots[0]["start_time"], max(s["end_time"] for s in slots)) if slots else None
-        return self.opening_window(booking_date, rid)
+        return office_hours(resource["category"], self.opening_window(booking_date, rid))
 
     def day_window(self, booking_date):
         """The earliest and latest time anything can be used that day (rooms'
@@ -153,6 +161,11 @@ class AvailabilityService:
         return False
 
     def _open_for(self, resource, booking_date, start_time, end_time, end_date=None):
+        if not office_moments_ok(resource["category"], start_time, end_time):
+            return False                    # collected or dropped off outside office hours
+        return self._open_between(resource, booking_date, start_time, end_time, end_date)
+
+    def _open_between(self, resource, booking_date, start_time, end_time, end_date=None):
         rid, category = resource["resource_id"], resource["category"]
         multi_day = end_date and parse_date(end_date) != parse_date(booking_date)
         if category == DEVICE_CATEGORY:     # collected, and returned, on its days in desk hours
@@ -163,8 +176,8 @@ class AvailabilityService:
                        for on, at in moments)
         if multi_day:                       # past midnight: never a room (slots don't)
             return category not in SLOT_CATEGORIES and (
-                self._open_for(resource, booking_date, start_time, "24:00")
-                and self._open_for(resource, end_date, "00:00", end_time))
+                self._open_between(resource, booking_date, start_time, "24:00")
+                and self._open_between(resource, end_date, "00:00", end_time))
         day = self._day(booking_date)
         s, e = to_minutes(start_time), to_minutes(end_time)
         if category in SLOT_CATEGORIES:

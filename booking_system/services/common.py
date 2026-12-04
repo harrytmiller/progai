@@ -242,6 +242,26 @@ DEVICE_CATEGORY = "physical_device"
 SLOT_CATEGORIES = ("study_room", "lab_classroom")
 ROOM_HOURS = ("08:00", "20:00")
 DESK_HOURS = ("09:00", "16:00")
+# Specialist equipment is collected from and dropped off at the office, open
+# DESK_HOURS: the start and the end of its booking fall in those hours (its own
+# opening hours still decide when it can be used in between).
+OFFICE_HOURS_CATEGORIES = ("specialist_equipment",)
+
+
+def office_hours(category, window):
+    """The window a same-day booking can use: for specialist equipment,
+    ``window`` cut to DESK_HOURS (None if nothing is left); otherwise unchanged."""
+    if window is None or category not in OFFICE_HOURS_CATEGORIES:
+        return window
+    start, end = max(window[0], DESK_HOURS[0]), min(window[1], DESK_HOURS[1])
+    return (start, end) if start < end else None
+
+
+def office_moments_ok(category, start_time, end_time):
+    """Collected at start_time and dropped off at end_time while the office is
+    open (always True for categories that don't go through the office)."""
+    return category not in OFFICE_HOURS_CATEGORIES or (
+        in_window(DESK_HOURS, start_time) and in_window(DESK_HOURS, end_time))
 
 
 def slots_cover(slots, start, end):

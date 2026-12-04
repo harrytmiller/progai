@@ -188,7 +188,13 @@ def forgot_password():
         session["pending_reset"] = {"email": email, "nonce": nonce}
         _queue_reset(email, nonce)
         return redirect(url_for("auth.reset_password"))
-    return render_template("forgot_password.html")
+    return render_template("forgot_password.html", recovery_available=_recovery_available())
+
+
+def _recovery_available():
+    """Is the reset queue configured on this server? Said the same way to
+    everyone, so it reveals nothing about any account."""
+    return current_app.extensions.get("password_reset_redis") is not None
 
 
 def _queue_reset(email, nonce):
@@ -213,11 +219,13 @@ def reset_password():
                            request.form.get("password"))
         except ValidationError as err:
             flash(str(err), "error")
-            return render_template("reset_password.html", email=pending["email"]), 400
+            return render_template("reset_password.html", email=pending["email"],
+                                   recovery_available=_recovery_available()), 400
         session.clear()
         flash("Your password was changed. Log in with the new one.", "success")
         return redirect(url_for("auth.login"))
-    return render_template("reset_password.html", email=pending["email"])
+    return render_template("reset_password.html", email=pending["email"],
+                           recovery_available=_recovery_available())
 
 
 @bp.route("/logout", methods=["POST"])

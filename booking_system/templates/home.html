@@ -24,6 +24,9 @@
     <a class="atlas-pin pin-{{ key }}" data-place="{{ key }}" href="{{ url_for('public.book', category=key) }}" aria-label="{{ name }}: book this space"><span>{{ name }}</span></a>
     {% endif %}
     {% endfor %}
+    {% for name, x, y in [('Camera', 36.4, 53.4), ('Laptop', 57.8, 56.2), ('Audio recorder', 74.1, 45.5)] %}
+    <a class="device-spot" href="{{ url_for('public.book', category='physical_device') }}" data-spot-x="{{ x }}" data-spot-y="{{ y }}" aria-label="{{ name }}: book a device"><span>{{ name }}</span></a>
+    {% endfor %}
   </div>
 </section>
 <section class="atlas-band" aria-labelledby="availability-title">
@@ -86,6 +89,7 @@
     <h2 id="dev-h">Booking a device</h2>
     <dl class="rules">
       <div><dt>Cameras, audio kits and other devices</dt><dd>Confirmed at once; choose the type, then the unit (#1, #2…).</dd></div>
+      <div><dt>Specialist equipment</dt><dd>Needs approval; collected from and dropped off at the office between {{ desk_hours[0] }} and {{ desk_hours[1] }}.</dd></div>
       <div><dt>Computers</dt><dd>Need approval; the computer is reserved while the team decides.</dd></div>
       <div><dt>At a time</dt><dd>Students: {{ 'one device' if student_devices == 1 else student_devices ~ ' devices' }} at a time. Staff: up to {{ staff_devices }} at a time, and can ask for more.</dd></div>
       <div><dt>Collection</dt><dd>From the desk at the start, on the device's collection days (set by the team), between {{ desk_hours[0] }} and {{ desk_hours[1] }} (returns too). A reminder after {{ collect_remind }} hours; not collected after {{ collect_release }} hours, it is released and counts as a no-show.</dd></div>

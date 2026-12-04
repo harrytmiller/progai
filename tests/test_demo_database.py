@@ -221,9 +221,22 @@ def _guest_book(demo, role, number, email, resource, start="10:00", duration="60
     return conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] - before
 
 
+def _free_hour(demo, resource):
+    """An hour next week when the demo room is still free (the seeded demo
+    bookings depend on the rules, so no fixed hour is guaranteed free)."""
+    room = rid(demo["conn"], resource)
+    for hour in range(8, 20):
+        start, end = f"{hour:02d}:00", f"{hour + 1:02d}:00"
+        if room in [r["resource_id"] for r in demo["service"].find_available(NEXT_WEEK, start,
+                                                                              end)]:
+            return start, end
+    raise AssertionError(f"{resource} has no free hour next week in the demo")
+
+
 def test_a_student_on_the_records_books_a_study_room_as_a_guest(demo):
+    start, _ = _free_hour(demo, "Library Study Room 1")
     assert _guest_book(demo, "student", "1000003", "tom.reed@uni.ac.uk",
-                       "Library Study Room 1") == 1
+                       "Library Study Room 1", start=start) == 1
 
 
 def test_staff_on_the_records_book_a_lab_slot_as_a_guest(demo):
@@ -252,9 +265,10 @@ def test_a_suspended_student_cannot_book_any_way(demo):
     assert record is not None                                  # the demo has one
     who = conn.execute("SELECT user_id FROM users WHERE student_number = ?",
                        (record["student_number"],)).fetchone()[0]
+    start, end = _free_hour(demo, "Library Study Room 1")
     with pytest.raises(BookingError) as err:
         demo["service"].create(who, BookingRequest(rid(conn, "Library Study Room 1"),
-                                                   NEXT_WEEK, "10:00", "11:00",
+                                                   NEXT_WEEK, start, end,
                                                    "Individual study"))
     assert err.value.code == "BOOKER_RESTRICTED"
 

@@ -1,6 +1,7 @@
 """Public pages: home, booking (with or without an account), check-in, the
 and the pages for changing or cancelling a booking."""
 
+import ipaddress
 import json
 import secrets
 import sqlite3
@@ -71,6 +72,9 @@ bp = Blueprint("public", __name__)
 SEARCH_FIELDS = ("date", "start", "duration", "attendees", "type_id", "accessible", "category",
                  "as", "return_date", "return_time", "resource_id")
 GUEST_FIELDS = ("guest_role", "guest_id", "email")
+# Kept when a booking is refused, so the form comes back as it was typed
+BOOKING_FORM_FIELDS = ("booking_type", "event_capacity", "event_title", "event_description",
+                       "reason")
 
 
 @bp.route("/")
@@ -124,6 +128,7 @@ def _policy_facts():
     settings = SettingsRepository(g.db)
     service = booking_service()
     return {"retention_days": settings.get_int("retention_days", 730),
+            "audit_retention_days": settings.get_int("audit_retention_days", 2190),
             "ban_days": settings.get_int("no_show_ban_days", 14),
             "loan_days": settings.get_int("max_loan_days", 7),
             "study_daily": settings.get_int("study_room_daily_minutes", 120),
@@ -139,6 +144,22 @@ def _policy_facts():
             "dpo": current_app.config["DPO_CONTACT"]}
 
 
+def _monitor_allowed():
+    """/healthz is for the institution's monitoring: requests from the
+    networks in HEALTH_ALLOWED_NETWORKS (by default this machine only), or
+    carrying "Authorization: Bearer <HEALTH_TOKEN>"."""
+    token = current_app.config.get("HEALTH_TOKEN") or ""
+    sent = request.headers.get("Authorization", "")
+    if token and secrets.compare_digest(sent.encode(), f"Bearer {token}".encode()):
+        return True
+    try:
+        address = ipaddress.ip_address(request.remote_addr or "")
+    except ValueError:
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    return any(address in network for network in current_app.config["HEALTH_NETWORKS"])
+
+
 @bp.route("/healthz")
 def healthz():
     """For monitoring: 200 while the database answers; "degraded" (still 200,
@@ -148,6 +169,8 @@ def healthz():
 
     from ..repositories import EmailRepository
     from ..services.scheduler import health
+    if not _monitor_allowed():
+        abort(404)            # not a monitor: the page doesn't exist for them
     try:
         g.db.execute("SELECT 1").fetchone()
     except sqlite3.Error:      # the database is the one thing the site can't run without
@@ -412,9 +435,14 @@ def book():
                 collection_days.append((t["name"], day_list(set().union(*units))
                                         if any(units) else "no collection days yet"))
     guest_search = {key: args[key] for key in (*SEARCH_FIELDS, "choose_device") if key in args}
+    switch_role = "student" if role == "staff" else "staff"
+    switch_search = {**{k: v for k, v in guest_search.items() if k not in ("as", "resource_id")},
+                     "as": switch_role}
+    if switch_search.get("category") not in bookable_categories(switch_role):
+        switch_search.pop("category", None)
     return render_template(
         "book.html", student_search={**guest_search, "as": "student"},
-        staff_search={**guest_search, "as": "staff"},
+        staff_search={**guest_search, "as": "staff"}, switch_search=switch_search,
         role=role, allowed=allowed, category=category, device_mode=device_mode,
         types=types, specs=_specs, usage=usage, request_extra=request_extra,
         collection_days=collection_days, device_limit=service.device_limit(policy),
@@ -427,6 +455,7 @@ def book():
         loan_days=settings.get_int("max_loan_days", 7),
         args=args, now=current, departments=DepartmentRepository(g.db).list(),
         guest=session.get("guest_form", {}),
+        booking_form=session.pop("booking_form", {}),
     )
 
 
@@ -540,10 +569,12 @@ def confirm_booking():
                                   {"request": req.fingerprint()})
     except ValidationError as err:
         flash(str(err), "error")
+        session["booking_form"] = {k: form.get(k, "") for k in BOOKING_FORM_FIELDS}
         return redirect(back)
     except BookingError as err:
         for problem in err.problems:
             flash(problem, "error")
+        session["booking_form"] = {k: form.get(k, "") for k in BOOKING_FORM_FIELDS}
         if codes.ALLOWANCE & set(err.codes) and g.user is not None \
                 and not form.get("request_extra"):
             # over the study-room or device allowance: offer to ask an admin instead

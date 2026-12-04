@@ -53,10 +53,6 @@ def matching_totp_step(secret, code, for_time=None, drift_steps=1):
     return None
 
 
-def verify_totp(secret, code, for_time=None, drift_steps=1):
-    return matching_totp_step(secret, code, for_time, drift_steps) is not None
-
-
 def epoch_ms():
     return time.time_ns() // 1_000_000
 
@@ -80,6 +76,16 @@ def provisioning_uri(secret, email, issuer="Campus Resource Booking"):
 # ----------------------------------------------------------- one-time codes
 CODE_LIFETIME = timedelta(minutes=15)
 MAX_CODE_ATTEMPTS = 5
+
+
+def qr_svg(text):
+    """An inline SVG QR code drawn on the server: no image request, nothing sent
+    to a third party, and the strict Content-Security-Policy still holds. The SVG
+    holds only path data, never the text itself as markup."""
+    import segno
+    from markupsafe import Markup
+    return Markup(segno.make(text, error="m").svg_inline(
+        scale=5, border=3, omitsize=True, dark="#1a0e17", light="#fffbf5"))
 
 
 def new_code():

@@ -804,10 +804,11 @@ def test_an_overnight_booking_keeps_its_real_length_when_moved(client, conn, ser
     for dow in range(7):                       # equipment open round the clock (rooms never are)
         AvailabilityRepository(conn).set_resource_hours(data["gpu"], dow, "00:00", "24:00",
                                                         False)
-    bid = service.create(stu, req(data["gpu"], start="23:00", end="01:00",
-                                  end_date=FRIDAY))
+    # collected 15:00, returned 10:00 next day: office hours at both ends (19 hours)
+    bid = service.create(stu, req(data["gpu"], start="15:00", end="10:00",
+                                  end_date=FRIDAY), enforce_policy=False)
     service.approve(bid, data["admin"])
     client.post("/login", data={"email": "ria@uni.ac.uk", "password": PASSWORD})
     page = client.get(f"/account/bookings/{bid}/change").get_data(as_text=True)
     lengths = page.split('name="duration"')[1].split("</select>")[0]
-    assert '<option value="120" selected>' in lengths and 'value="-' not in lengths
+    assert '<option value="1140" selected>' in lengths and 'value="-' not in lengths

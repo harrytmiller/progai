@@ -23,6 +23,13 @@ class RequestContextFilter(logging.Filter):
     """Adds request_id, method and path to every record (or '-' outside a request)."""
 
     def filter(self, record):
+        # Values from users (emails, names, paths) can't start a fake log line:
+        # line breaks in them are written as \r / \n. Server-built multi-line
+        # messages opt out with extra={"multiline": True}.
+        if record.args and not getattr(record, "multiline", False):
+            args = record.args if isinstance(record.args, tuple) else (record.args,)
+            record.args = tuple(a.replace("\r", "\\r").replace("\n", "\\n")
+                                if isinstance(a, str) else a for a in args)
         if has_request_context():
             record.request_id = g.get("request_id", "-")
             record.path = f"{request.method} {request.path}"
@@ -62,8 +69,9 @@ def register_error_handlers(app):
     def http_error(err):
         if err.code >= 500:
             log.error("HTTP %s: %s", err.code, err.description)
+        headers = [(k, v) for k, v in err.get_headers() if k.lower() == "retry-after"]
         return render_template("error.html", code=err.code, name=err.name,
-                               description=err.description), err.code
+                               description=err.description), err.code, headers
 
     @app.errorhandler(sqlite3.IntegrityError)
     def integrity_error(err):

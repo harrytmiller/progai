@@ -46,6 +46,7 @@ def _rules(app, method):
 def secure_app(db_path, conn, data, clock):
     """The application as deployed: CSRF on (the shared fixture switches it off)."""
     app = create_app({"DATABASE": db_path, "TESTING": True, "CSRF_ENABLED": True,
+                      "RATE_LIMIT_REQUESTS": 0,
                       "CLOCK": clock, "SECRET_KEY": "test", "HOUSEKEEPING_ON_REQUEST": False,
                       "DELIVER_EMAIL_AFTER_REQUEST": False,
                       "TEST_CONN": conn})

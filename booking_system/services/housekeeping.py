@@ -18,8 +18,10 @@ run as often as you like: every step only changes rows that still need it.
    reminders for the past).
 3. Data retention: people with no bookings or logins for `retention_days`
    are anonymised; their (anonymous) booking history is kept for statistics.
-4. Clean-up: old login attempts, expired codes, used form tokens and old read
-   notifications are deleted.
+4. Clean-up: old login attempts, expired codes, used form tokens, old read
+   notifications, sent and undeliverable emails after 90 days, and audit
+   records older than `audit_retention_days` (at least a year) are deleted.
+   The cron/Task Scheduler run does all of this with no website traffic.
 """
 
 import logging
@@ -28,6 +30,7 @@ from datetime import datetime, timedelta
 from ..db import transaction
 from ..permissions import admin_emails
 from ..repositories import (
+    AuditRepository,
     EmailRepository,
     FormTokenRepository,
     LoginAttemptRepository,
@@ -130,6 +133,12 @@ class Housekeeping:
                 utc_stamp(now - timedelta(days=2)))
             summary["purged"] += EmailRepository(self.conn).delete_sent_before(
                 utc_stamp(now - timedelta(days=90)))
+            summary["purged"] += EmailRepository(self.conn).delete_failed_before(
+                utc_stamp(now - timedelta(days=90)))
+            audit_days = self.settings.get_int("audit_retention_days", 2190)
+            if audit_days >= 365:
+                summary["purged"] += AuditRepository(self.conn).delete_before(
+                    utc_stamp(now - timedelta(days=audit_days)))
             summary["purged"] += NotificationRepository(self.conn).delete_read_before(
                 utc_stamp(now - timedelta(days=90)))
             # the record of scheduled runs (one every few minutes) is kept for 90 days

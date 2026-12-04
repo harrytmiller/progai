@@ -5,6 +5,11 @@
   if (!hero || !form) return;
   const radios = [...hero.querySelectorAll('input[name=category]')];
   const pins = [...hero.querySelectorAll('[data-place]')];
+  // device hotspots: positions come from data attributes (inline styles are blocked by the CSP)
+  for (const spot of hero.querySelectorAll('[data-spot-x]')) {
+    spot.style.setProperty('--spot-x', spot.dataset.spotX + '%');
+    spot.style.setProperty('--spot-y', spot.dataset.spotY + '%');
+  }
   const equipment = hero.querySelector('.atlas-equipment');
   const action = form.querySelector('[data-find-label]');
   const selected = () => radios.find(input => input.checked).value;

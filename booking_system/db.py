@@ -35,7 +35,7 @@ from .timeutil import UTC_FORMAT, institution_tz_name
 log = logging.getLogger("booking.db")
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17          # 17: audit records past audit_retention_days can be deleted
 
 
 class Status:
@@ -125,6 +125,7 @@ DEFAULT_SETTINGS = {
     # notifications, retention, security
     "reminder_hours": "24",
     "retention_days": "730",            # anonymise people inactive this long
+    "audit_retention_days": "2190",     # delete audit records older than this (min 365)
     "lockout_threshold": "5",           # failed logins before a temporary lock
     "lockout_minutes": "15",
     # Device loans: returned at most this many days after the collection day

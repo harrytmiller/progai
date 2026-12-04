@@ -298,29 +298,34 @@ def test_rooms_are_never_booked_overnight_or_after_8pm(service, data):
         assert codes.OUTSIDE_OPENING_HOURS in [p.code for p in problems], (start, end)
 
 
-def test_a_24_hour_room_can_be_booked_across_midnight_on_the_page(client, login, conn,
-                                                                  night_rooms):
+def test_equipment_open_round_the_clock_is_still_collected_in_office_hours(client, login,
+                                                                           conn, night_rooms):
+    # Specialist equipment is collected and returned at the office, 09:00-16:00, even
+    # when it is open all night: a 23:00 collection is refused.
     login("alice@uni.ac.uk")
-    assert 'value="23:00"' in client.get("/book?date=2026-11-19").get_data(as_text=True)
-    book(client, night_rooms[0], "23:00", "120")
-    row = conn.execute("SELECT booking_date, start_time, end_date, end_time FROM bookings"
-                       ).fetchone()
-    assert tuple(row) == ("2026-11-19", "23:00", FRIDAY, "01:00")
+    page = client.post("/book", data={
+        "date": "2026-11-19", "start": "23:00", "duration": "120", "attendees": "1",
+        "resource_id": night_rooms[0], "reason": "Individual study"}, follow_redirects=True)
+    assert "between 09:00 and 16:00" in page.get_data(as_text=True)
+    assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
 
 
 def test_an_overnight_booking_holds_the_room_and_the_person_after_midnight(service, data,
                                                                            night_rooms):
+    # collected 15:00, returned 10:00 next morning (office hours at both ends); longer
+    # than a student's limit, so booked as an admin would book it
     first, second = night_rooms
-    service.create(data["alice"], req(first, start="23:00", end="01:00", end_date=FRIDAY))
-    free = [r["resource_id"] for r in service.find_available(FRIDAY, "00:00", "00:30")]
+    service.create(data["alice"], req(first, start="15:00", end="10:00", end_date=FRIDAY),
+                   enforce_policy=False)
+    free = [r["resource_id"] for r in service.find_available(FRIDAY, "09:00", "09:30")]
     assert first not in free and second in free
-    with pytest.raises(BookingError) as err:                       # the room, after midnight
-        service.create(data["bob"], req(first, day=date(2026, 11, 20), start="00:30",
-                                        end="01:30"))
+    with pytest.raises(BookingError) as err:                       # the room, next morning
+        service.create(data["bob"], req(first, day=date(2026, 11, 20), start="09:00",
+                                        end="10:00"), enforce_policy=False)
     assert err.value.code == codes.BOOKING_CONFLICT
-    with pytest.raises(BookingError) as err:                       # the person, after midnight
-        service.create(data["alice"], req(second, day=date(2026, 11, 20), start="00:00",
-                                          end="00:30"))
+    with pytest.raises(BookingError) as err:                       # the person, next morning
+        service.create(data["alice"], req(second, day=date(2026, 11, 20), start="09:00",
+                                          end="09:30"), enforce_policy=False)
     assert err.value.code == codes.BOOKING_CONFLICT
 
 

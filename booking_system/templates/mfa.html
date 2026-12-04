@@ -17,9 +17,13 @@
 {% elif secret %}
 <ol class="steps">
   <li>Open an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password…) and add an account.</li>
-  <li>Choose "enter a setup key" and type this key: <code id="mfa-key" class="token-link">{{ secret }}</code>
-    <button type="button" class="secondary small" data-copy="mfa-key">Copy</button><br>
-    <span class="muted small-text">Or open this link on your phone: <code class="break">{{ uri }}</code></span></li>
+  <li>Scan this QR code with the app:
+    <figure class="mfa-qr" role="img" aria-label="QR code for adding Campus Resource Booking to your authenticator app">{{ qr }}</figure>
+    <details class="mfa-manual"><summary>Can't scan it? Enter a setup key instead</summary>
+      <p>Choose "enter a setup key" and type this key: <code id="mfa-key" class="token-link">{{ secret }}</code>
+      <button type="button" class="secondary small" data-copy="mfa-key">Copy</button></p>
+      <p class="muted small-text">Or open this link on your phone: <code class="break">{{ uri }}</code></p>
+    </details></li>
   <li>Enter the 6-digit code the app shows:</li>
 </ol>
 <form method="post" action="{{ url_for('account.mfa_confirm') }}" class="inline-form card">

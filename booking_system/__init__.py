@@ -1,5 +1,6 @@
 """Campus Learning Resource Booking System - Flask application factory."""
 
+import ipaddress
 import logging
 import os
 import secrets
@@ -11,12 +12,14 @@ from urllib.parse import urlsplit
 import click
 from dotenv import load_dotenv
 from flask import Flask, abort, g, request, session
+from werkzeug.exceptions import TooManyRequests
 
 from .calendar import google_calendar_url, has_calendar
 from .context import request_id_var
 from .db import CATEGORY_LABELS, connect, init_db, transaction
 from .errors import configure_logging, new_request_id, register_error_handlers
 from .permissions import configure_admins, is_admin, parse_admin_emails
+from .ratelimit import RateLimiter, client_key
 from .repositories import (
     EmailRepository,
     NotificationRepository,
@@ -179,6 +182,15 @@ def create_app(config=None):
         DELIVER_EMAIL_AFTER_REQUEST=True,
         HOUSEKEEPING_ON_REQUEST=True,       # run housekeeping at most every few minutes
         HOUSEKEEPING_INTERVAL_MINUTES=5,
+        # General limit per client address (ratelimit.py); 0 switches it off
+        RATE_LIMIT_REQUESTS=int(os.environ.get("RATE_LIMIT_REQUESTS", "300")),
+        RATE_LIMIT_WRITES=int(os.environ.get("RATE_LIMIT_WRITES", "60")),
+        RATE_LIMIT_WINDOW=int(os.environ.get("RATE_LIMIT_WINDOW", "60")),
+        # Who may read /healthz: these networks, or a request carrying
+        # "Authorization: Bearer <HEALTH_TOKEN>". Everyone else gets a 404.
+        HEALTH_ALLOWED_NETWORKS=os.environ.get("HEALTH_ALLOWED_NETWORKS",
+                                               "127.0.0.1/32,::1/128"),
+        HEALTH_TOKEN=os.environ.get("HEALTH_TOKEN", ""),
     )
     if config:
         app.config.update(config)
@@ -189,6 +201,16 @@ def create_app(config=None):
     except ValueError as err:
         raise RuntimeError(f"ADMIN_EMAILS: {err}") from None
     configure_admins(app.config["ADMIN_EMAILS"])
+    try:
+        app.config["HEALTH_NETWORKS"] = tuple(
+            ipaddress.ip_network(item.strip(), strict=False)
+            for item in str(app.config["HEALTH_ALLOWED_NETWORKS"]).replace(";", ",").split(",")
+            if item.strip())
+    except ValueError as err:
+        raise RuntimeError(f"HEALTH_ALLOWED_NETWORKS: {err}") from None
+    if app.config["HEALTH_TOKEN"] and len(app.config["HEALTH_TOKEN"]) < 32:
+        raise RuntimeError("HEALTH_TOKEN must be a random value of at least 32 characters")
+    app.extensions["rate_limiter"] = RateLimiter()
     if app.config["APP_ENV"] == "production":
         _check_production(app)
         app.config["DELIVER_EMAIL_AFTER_REQUEST"] = False
@@ -206,6 +228,10 @@ def create_app(config=None):
         if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname or parsed.query:
             raise RuntimeError("RESET_REDIS_URL must be a redis:// or rediss:// URL")
         app.extensions["password_reset_redis"] = redis_client(redis_url, 0.025)
+    else:
+        log.warning("RESET_REDIS_URL is not set, so password recovery can't send reset "
+                    "tokens. Set it and run the password-reset-worker command "
+                    "(docs/DEPLOYMENT_GUIDE.md).")
 
     configure_logging(app)
     if not app.config["ADMIN_EMAILS"]:
@@ -223,6 +249,7 @@ def create_app(config=None):
         request_id_var.set(g.request_id)          # recorded in the audit log
         if request.endpoint == "static":
             return
+        throttle()
         g.user = None
         g.recovery_page = request.endpoint in {"auth.forgot_password", "auth.reset_password"}
         if g.recovery_page and request.method == "POST" and (
@@ -243,6 +270,22 @@ def create_app(config=None):
         if app.config["HOUSEKEEPING_ON_REQUEST"] and not g.recovery_page:
             _maybe_housekeep(app)
         return
+
+    def throttle():
+        """The general per-client limit (ratelimit.py). Monitors reading
+        /healthz are exempt: that page has its own access rule."""
+        if request.endpoint == "public.healthz" or not app.config["RATE_LIMIT_REQUESTS"]:
+            return
+        key, window = client_key(request.remote_addr), app.config["RATE_LIMIT_WINDOW"]
+        limiter = app.extensions["rate_limiter"]
+        wait = limiter.hit(("all", key), app.config["RATE_LIMIT_REQUESTS"], window)
+        if not wait and request.method == "POST" and app.config["RATE_LIMIT_WRITES"]:
+            wait = limiter.hit(("post", key), app.config["RATE_LIMIT_WRITES"], window)
+        if wait:
+            log.warning("Rate limit reached for %s", key)
+            raise TooManyRequests("You've sent a lot of requests in a short time. Nothing was "
+                                  f"changed - please wait {wait} seconds and try again.",
+                                  retry_after=wait)
 
     def check_csrf():
         if request.method == "POST" and app.config["CSRF_ENABLED"]:
@@ -277,7 +320,7 @@ def create_app(config=None):
         return response
 
     @app.teardown_request
-    def close_db(exc):
+    def close_db(_exc):
         db = g.pop("db", None)
         if db is not None:
             db.close()
@@ -338,10 +381,6 @@ def create_app(config=None):
     def local_time(value):
         """A UTC timestamp from the database, shown in the institution's time."""
         return utc_text_to_local(value, app.config["INSTITUTION_TZ"])
-
-    @app.template_filter("pct")
-    def pct(value):
-        return f"{value * 100:.0f}%"
 
     app.jinja_env.globals.update(
         has_calendar=has_calendar,

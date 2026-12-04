@@ -19,6 +19,33 @@
     bar.addEventListener('click', function (e) { if (e.target.closest('nav a')) { setOpen(false); } });
   }
 
+  // A scrolling tab strip opens with the current tab in view (QA-02: at 320 px
+  // the chosen category could start off-screen).
+  document.querySelectorAll('.tabs').forEach(function (strip) {
+    var current = strip.querySelector('[aria-current]');
+    if (current && strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft = current.offsetLeft - strip.offsetLeft - 16;
+    }
+  });
+
+  // My account: one section at a time. Without this script every section shows.
+  var accountTabs = document.querySelector('[data-account-tabs]');
+  if (accountTabs) {
+    var panels = Array.prototype.slice.call(document.querySelectorAll('[data-account-panel]'));
+    var showPanel = function () {
+      var target = location.hash && document.getElementById(location.hash.slice(1));
+      var panel = (target && target.closest('[data-account-panel]')) || panels[0];
+      panels.forEach(function (p) { p.hidden = p !== panel; });
+      accountTabs.querySelectorAll('a').forEach(function (a) {
+        if (a.getAttribute('href') === '#' + panel.id) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      });
+      if (target && target !== panel) target.scrollIntoView();
+    };
+    showPanel();
+    window.addEventListener('hashchange', showPanel);
+  }
+
   const drawerBreakpoint = window.matchMedia('(max-width: 860px)');
   const responsivePanels = document.querySelectorAll('.workspace-menu, .filter-panel');
   function sizePanels() {

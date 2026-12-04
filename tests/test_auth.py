@@ -9,7 +9,7 @@ from booking_system.repositories import (
     SettingsRepository,
     UserRepository,
 )
-from booking_system.security import totp, verify_totp
+from booking_system.security import matching_totp_step, totp
 from booking_system.timeutil import local_to_utc
 
 from .conftest import (
@@ -20,6 +20,10 @@ from .conftest import (
     latest_email,
     login_code,
 )
+
+
+def verify_totp(secret, code, for_time=None):
+    return matching_totp_step(secret, code, for_time) is not None
 
 NEW = {"role": "student", "institutional_id": "3456789", "email": "new@uni.ac.uk",
        "password": STRONG, "confirm_password": STRONG, "privacy": "1"}

@@ -241,3 +241,25 @@ What each review item and risk led to, with the tests that prove it, is in
 * **People**: directory corrections flow to accounts; a student who becomes staff keeps
   their account.
 * **Overnight**: 22:00-02:00 where a room is open round the clock.
+
+## Final review fixes (4 Dec 2026)
+
+From "Problems with the review" and the QA report; tests in `tests/test_review_fixes_final.py`.
+
+* **Event details kept after a refused booking** (the booking page also crashed whenever
+  results showed: `booking_form` was used but never passed).
+* **Already fixed in this version, now covered by tests:** an unchanged event move keeps its
+  sign-ups; a private booking ignores a leftover event capacity; clearing a resource's days
+  asks for confirmation.
+* **Retention:** the scheduled command applies it with no web traffic (tested); audit records
+  after `audit_retention_days` (schema v17); undeliverable emails after 90 days; backups and
+  logs documented as the institution's to manage.
+* **QA-01** a guest switching role keeps their device search; **QA-02** the current category
+  tab scrolls into view at 320 px; **QA-03** the reset pages say when recovery isn't set up.
+* **Screens:** device result cards, the "previous choice unavailable" note, the admin rail
+  badge, calendar links, admin bookings as cards at phone width, device names on hover in the
+  equipment view, My account in three sections.
+* **Specialist equipment** is collected and dropped off within office hours, 09:00-16:00.
+* **Unused code** removed: the `pct` filter, `staff._my_resources`, `security.verify_totp`.
+* **OWASP:** user text can't forge log lines (A09); `/healthz` for monitors only (A05); a
+  general per-client rate limit (A04/A07).

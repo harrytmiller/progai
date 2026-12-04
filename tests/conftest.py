@@ -269,6 +269,7 @@ def app(db_path, conn, data, clock):
     application = create_app({"DATABASE": db_path, "TESTING": True, "CSRF_ENABLED": False,
                               "CLOCK": clock, "SECRET_KEY": "test",
                               "DELIVER_EMAIL_AFTER_REQUEST": False,
+                              "RATE_LIMIT_REQUESTS": 0,
                               "HOUSEKEEPING_ON_REQUEST": False, "TEST_CONN": conn})
     application.test_client_class = BrowserLikeClient
     return application
