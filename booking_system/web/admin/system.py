@@ -13,7 +13,7 @@ from flask import (
     url_for,
 )
 
-from ...db import CATEGORY_LABELS, DEFAULT_SETTINGS, Status, transaction
+from ...db import CATEGORY_LABELS, DEFAULT_SETTINGS, transaction
 from ...repositories import (
     AppealRepository,
     AvailabilityRepository,
